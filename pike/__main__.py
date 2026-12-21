@@ -1,1 +1,3 @@
-from .cli import main
+from .cli import main as _entry
+
+_entry()
