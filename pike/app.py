@@ -112,6 +112,7 @@ class PikeApp(App[None]):
         Binding("m", "toggle_compact", "Compact", show=False),
         Binding("b", "toggle_transparent", "Transparent", show=False),
         Binding("u", "update", "Update", show=False),
+        Binding("k", "skip_version", "Skip update", show=False),
         Binding("question_mark", "show_help", "Help", show=False),
         Binding("h", "show_help", "Help", show=False),
         Binding("f1", "show_help", "Help", show=False),
@@ -161,6 +162,7 @@ class PikeApp(App[None]):
                     yield Static(render_brand(pal, self._ascii), id="brand")
                     yield Static("", id="top-context")
                     yield Static("", id="top-status")
+                    yield Static("", id="update-progress")
                 with VerticalScroll(id="main"):
                     with Horizontal(id="top-row"):
                         with Vertical(id="clock-card", classes="card"):
@@ -386,6 +388,32 @@ class PikeApp(App[None]):
         self.notify("Checking for updates...", title="pike", timeout=2)
         self._start_update_check()
 
+    def action_skip_version(self) -> None:
+        if self._updating:
+            self.notify("Update already in progress", title="Update", timeout=2)
+            return
+        info = self._update
+        if info is None:
+            self.notify("No update to skip", title="Update", timeout=2)
+            return
+        self.config.skip_version = info.version
+        if self._save_enabled:
+            try:
+                self.config.save(self.config_path)
+            except OSError as exc:
+                self.notify(
+                    f"Could not save settings: {exc}",
+                    title="pike",
+                    severity="warning",
+                    timeout=4,
+                )
+        self._update = None
+        self.notify(
+            f"Skipping pike {info.version}. Press u to install it anyway.",
+            title="Update",
+            timeout=4,
+        )
+
     def _start_update_check(self) -> None:
         self.run_worker(
             self._check_update_worker,
@@ -411,6 +439,8 @@ class PikeApp(App[None]):
         if info is None:
             if manual:
                 self.notify(f"pike {__version__} is up to date", title="pike", timeout=3)
+            return
+        if not manual and info.version == self.config.skip_version:
             return
         self._update = info
         if self.config.auto_update and running_appimage() is not None:
@@ -438,6 +468,7 @@ class PikeApp(App[None]):
             return
         self._updating = True
         info = self._update
+        self._set_update_progress("update 0%")
         self.notify(f"Downloading pike {info.version}...", title="Update", timeout=4)
         self.run_worker(
             self._install_update_worker,
@@ -447,27 +478,59 @@ class PikeApp(App[None]):
             exit_on_error=False,
         )
 
-    def _install_update_worker(self) -> None:
-        info = self._update
-        error: str | None = None
+    def _update_progress(self, done: int, total: int | None) -> None:
+        from .updater import format_mb
+
+        if total:
+            percent = min(100, int(done * 100 / total))
+            text = f"update {percent}%"
+        else:
+            text = f"update {format_mb(done)}"
         try:
-            if info is not None:
-                install_update(info)
-        except Exception as exc:
-            error = str(exc)
-        try:
-            self.call_from_thread(self._on_update_installed, error)
+            self.call_from_thread(self._set_update_progress, text)
         except Exception:
             pass
 
-    def _on_update_installed(self, error: str | None) -> None:
+    def _set_update_progress(self, text: str) -> None:
+        try:
+            self.query_one("#update-progress", Static).update(text)
+        except Exception:
+            pass
+
+    def _install_update_worker(self) -> None:
+        info = self._update
+        error: str | None = None
+        path: Path | None = None
+        try:
+            if info is not None:
+                path = install_update(info, progress=self._update_progress)
+        except Exception as exc:
+            error = str(exc)
+        try:
+            self.call_from_thread(
+                self._on_update_installed, error, str(path) if path is not None else None
+            )
+        except Exception:
+            pass
+
+    def _on_update_installed(self, error: str | None, path: str | None = None) -> None:
         self._updating = False
+        self._set_update_progress("")
         info = self._update
         if error:
             self.notify(f"Update failed: {error}", title="Update", severity="error", timeout=8)
             return
         version = info.version if info is not None else ""
         self._update = None
+        current = running_appimage()
+        if path is not None and current is not None and Path(path) != current:
+            self.notify(
+                f"Saved pike {version} to {path}. The old file was not writable; "
+                "run the new file instead.",
+                title="Update",
+                timeout=12,
+            )
+            return
         self.notify(
             f"Updated to pike {version}. Restart pike to use it.",
             title="Update",
