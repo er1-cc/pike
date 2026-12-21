@@ -7,9 +7,27 @@ Every palette is used twice:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from textual.theme import Theme
+
+PALETTE_COLORS: tuple[str, ...] = (
+    "primary",
+    "secondary",
+    "accent",
+    "success",
+    "warning",
+    "error",
+    "foreground",
+    "muted",
+    "background",
+    "surface",
+    "panel",
+    "track",
+)
+_THEME_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 @dataclass(frozen=True)
@@ -181,6 +199,66 @@ THEME_KEYS: tuple[str, ...] = tuple(THEMES)
 DEFAULT_THEME = "cachyos"
 
 
-def get_palette(key: str) -> Palette:
+def parse_palette(key: object, data: object) -> Palette | None:
+    """Build a custom palette from untrusted data. Return None when it is invalid.
+
+    A custom theme needs a valid key and at least one valid color. Missing
+    colors are copied from the default theme.
+    """
+    if not isinstance(key, str) or not _THEME_KEY_RE.match(key):
+        return None
+    if key in THEMES or not isinstance(data, dict):
+        return None
+    base = THEMES[DEFAULT_THEME]
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        name = key.replace("-", " ").title()
+    else:
+        name = name.replace("\n", " ").strip()[:40] or key.replace("-", " ").title()
+
+    colors: dict[str, str] = {}
+    found = False
+    for color in PALETTE_COLORS:
+        if color not in data:
+            colors[color] = getattr(base, color)
+            continue
+        value = data[color]
+        if isinstance(value, str):
+            value = value.strip()
+        if not isinstance(value, str) or not _HEX_COLOR_RE.match(value):
+            return None
+        found = True
+        colors[color] = value
+    if not found:
+        return None
+    return Palette(key=key, name=name, **colors)
+
+
+def parse_custom_themes(data: object) -> tuple[dict[str, Palette], list[str]]:
+    """Parse a {key: {color...}} mapping. Return (valid palettes, skipped keys)."""
+    palettes: dict[str, Palette] = {}
+    skipped: list[str] = []
+    if not isinstance(data, dict):
+        return palettes, skipped
+    for key, value in data.items():
+        palette = parse_palette(key, value)
+        if palette is None:
+            skipped.append(str(key))
+        else:
+            palettes[palette.key] = palette
+    return palettes, skipped
+
+
+def palette_to_dict(palette: Palette) -> dict[str, str]:
+    """Plain data for one palette, in the format used by custom themes."""
+    result = {"name": palette.name}
+    for color in PALETTE_COLORS:
+        result[color] = getattr(palette, color)
+    return result
+
+
+def get_palette(key: str, custom: dict[str, Palette] | None = None) -> Palette:
     """Return a palette by key. Unknown keys fall back to the default."""
+    if custom and key in custom:
+        return custom[key]
     return THEMES.get(key, THEMES[DEFAULT_THEME])

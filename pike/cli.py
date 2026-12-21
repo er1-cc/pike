@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+import time
+from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
 from . import __version__
 from .config import STYLES, TEXT_LIMIT, Config, default_config_path, load_config
-from .themes import THEME_KEYS
+from .themes import THEME_KEYS, get_palette, parse_custom_themes
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,9 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--theme",
-        choices=THEME_KEYS,
         metavar="THEME",
-        help="color theme (" + ", ".join(THEME_KEYS) + ")",
+        help="color theme (" + ", ".join(THEME_KEYS) + ", or a custom theme from config)",
     )
     parser.add_argument(
         "--config",
@@ -50,7 +54,75 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="install the latest release (AppImage only) and exit",
     )
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
+        "--once",
+        action="store_true",
+        help="print one text snapshot and exit",
+    )
+    output.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON snapshot and exit",
+    )
     return parser
+
+
+def snapshot_to_dict(snapshot: object) -> dict[str, object]:
+    """Convert a Snapshot to JSON-safe data."""
+    data = asdict(snapshot)  # type: ignore[call-overload]
+    timestamp = data.get("timestamp")
+    if isinstance(timestamp, (int, float)):
+        data["timestamp_iso"] = datetime.fromtimestamp(
+            float(timestamp), timezone.utc
+        ).isoformat()
+    temps = data.get("temps")
+    if isinstance(temps, (list, tuple)):
+        data["temps"] = [
+            {"label": label, "temp_c": temp} for label, temp in temps
+        ]
+    data["version"] = __version__
+    return data
+
+
+def format_once_text(config: Config, snapshot: object) -> str:
+    """Render one plain-text snapshot for --once."""
+    from .metrics import Snapshot
+    from .render import (
+        render_disk,
+        render_gpu,
+        render_network,
+        render_resources,
+        render_system,
+        render_temps,
+    )
+
+    snap = snapshot
+    if not isinstance(snap, Snapshot):  # pragma: no cover - defensive
+        return ""
+    custom, _ = parse_custom_themes(config.custom_themes)
+    pal = get_palette(config.theme, custom)
+    width = 78
+    sections = [
+        render_resources(config, pal, snap, {}, width),
+        render_disk(config, pal, snap, width),
+        render_network(config, pal, snap, {}, width),
+        render_temps(config, pal, snap, width),
+        render_gpu(config, pal, snap, width),
+        render_system(config, pal, snap, width),
+    ]
+    blocks: list[str] = []
+    for section in sections:
+        lines = [
+            line.rstrip()
+            for line in section.plain.splitlines()
+            if line.strip() not in ("↓", "↑")
+        ]
+        while lines and not lines[-1]:
+            lines.pop()
+        if lines:
+            blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _print_progress(done: int, total: int | None) -> None:
@@ -108,6 +180,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     config_path = args.config.expanduser() if args.config else default_config_path()
     config, warning = load_config(config_path)
 
+    available = list(THEME_KEYS) + [
+        key for key in config.custom_themes if key not in THEME_KEYS
+    ]
+    if args.theme and args.theme not in available:
+        print(f"pike: unknown theme: {args.theme}", file=sys.stderr)
+        print("Available themes: " + ", ".join(available), file=sys.stderr)
+        return 2
+
     overridden = False
     if args.style and config.widget_style != args.style:
         config.widget_style = args.style
@@ -115,6 +195,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.theme and config.theme != args.theme:
         config.theme = args.theme
         overridden = True
+
+    if args.once or args.json:
+        from .metrics import MetricsCollector
+
+        collector = MetricsCollector()
+        time.sleep(0.15)
+        snapshot = collector.sample()
+        if args.json:
+            print(json.dumps(snapshot_to_dict(snapshot), indent=2, sort_keys=True))
+        else:
+            print(format_once_text(config, snapshot))
+        return 0
+
     if overridden and not args.no_save:
         try:
             config.save(config_path)
@@ -129,6 +222,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     app = PikeApp(config, config_path, save=not args.no_save, warning=warning)
     app.run()
+    if app.restart_path is not None:
+        target = str(app.restart_path)
+        try:
+            os.execv(target, [target, *sys.argv[1:]])
+        except OSError as exc:
+            print(f"pike: could not restart from {target}: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 

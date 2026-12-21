@@ -129,6 +129,20 @@ HelpScreen {
 #network-card {
     width: 1fr;
 }
+#hardware-row {
+    width: 1fr;
+    height: auto;
+    layout: horizontal;
+    margin-top: 1;
+    margin-right: 1;
+}
+#temps-card {
+    width: 1fr;
+    margin-right: 1;
+}
+#gpu-card {
+    width: 1fr;
+}
 #system-card {
     width: 1fr;
     margin-top: 1;
@@ -189,6 +203,8 @@ HelpScreen {
 .hide-resources #resources-card,
 .hide-disk #disk-card,
 .hide-network #network-card,
+.hide-temps #temps-card,
+.hide-gpu #gpu-card,
 .hide-system #system-card {
     display: none;
 }
@@ -198,7 +214,12 @@ HelpScreen {
 .no-bottom #bottom-row {
     display: none;
 }
+.no-hardware #hardware-row {
+    display: none;
+}
 .no-top #bottom-row,
+.no-bottom #hardware-row,
+.no-hardware #system-card,
 .no-top.no-bottom #system-card {
     margin-top: 0;
 }
@@ -213,6 +234,7 @@ HelpScreen {
     height: auto;
 }
 .all-hidden #bottom-row,
+.all-hidden #hardware-row,
 .all-hidden #system-card {
     display: none;
 }
@@ -267,6 +289,24 @@ HelpScreen {
 }
 .narrow #disk-card {
     margin-bottom: 1;
+}
+.narrow #hardware-row,
+.customizer-open #hardware-row {
+    layout: vertical;
+    height: auto;
+}
+.narrow #hardware-row .card,
+.customizer-open #hardware-row .card {
+    width: 100%;
+    margin-right: 0;
+}
+.narrow #temps-card,
+.customizer-open #temps-card {
+    margin-bottom: 1;
+}
+.narrow .hide-gpu #temps-card,
+.customizer-open .hide-gpu #temps-card {
+    margin-bottom: 0;
 }
 .narrow #topbar #top-context {
     display: none;

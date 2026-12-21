@@ -5,16 +5,23 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .themes import DEFAULT_THEME, THEME_KEYS
+from .themes import (
+    DEFAULT_THEME,
+    THEME_KEYS,
+    palette_to_dict,
+    parse_custom_themes,
+)
 
 APP_NAME = "pike"
 STYLES = ("normal", "ascii")
 TIME_FORMATS = ("24h", "12h")
 REFRESH_CHOICES = (0.5, 1.0, 2.0, 5.0)
 TEXT_LIMIT = 32
+DEFAULT_ALERT_WARNING = 70
+DEFAULT_ALERT_CRITICAL = 90
 
 
 @dataclass
@@ -32,6 +39,8 @@ class Config:
     show_resources: bool = True
     show_disk: bool = True
     show_network: bool = True
+    show_temps: bool = True
+    show_gpu: bool = True
     show_system: bool = True
     compact: bool = False
     transparent_background: bool = False
@@ -39,6 +48,14 @@ class Config:
     auto_update: bool = False
     skip_version: str = ""
     refresh_seconds: float = 1.0
+    alert_warning: int = DEFAULT_ALERT_WARNING
+    alert_critical: int = DEFAULT_ALERT_CRITICAL
+    custom_themes: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    @property
+    def alert_levels(self) -> tuple[int, int]:
+        """Warning and critical percent limits for high readings."""
+        return self.alert_warning, self.alert_critical
 
     @classmethod
     def from_dict(cls, data: object) -> "Config":
@@ -47,8 +64,11 @@ class Config:
         if not isinstance(data, dict):
             return cfg
 
+        custom, _ = parse_custom_themes(data.get("custom_themes"))
+        cfg.custom_themes = {key: palette_to_dict(pal) for key, pal in custom.items()}
+
         theme = data.get("theme")
-        if isinstance(theme, str) and theme in THEME_KEYS:
+        if isinstance(theme, str) and (theme in THEME_KEYS or theme in cfg.custom_themes):
             cfg.theme = theme
 
         style = data.get("widget_style")
@@ -66,6 +86,8 @@ class Config:
             "show_resources",
             "show_disk",
             "show_network",
+            "show_temps",
+            "show_gpu",
             "show_system",
             "compact",
             "transparent_background",
@@ -92,6 +114,16 @@ class Config:
             and float(refresh) in REFRESH_CHOICES
         ):
             cfg.refresh_seconds = float(refresh)
+
+        warning = data.get("alert_warning")
+        critical = data.get("alert_critical")
+        if isinstance(warning, int) and not isinstance(warning, bool) and 1 <= warning <= 99:
+            cfg.alert_warning = warning
+        if isinstance(critical, int) and not isinstance(critical, bool) and 1 <= critical <= 99:
+            cfg.alert_critical = critical
+        if cfg.alert_warning >= cfg.alert_critical:
+            cfg.alert_warning = DEFAULT_ALERT_WARNING
+            cfg.alert_critical = DEFAULT_ALERT_CRITICAL
 
         return cfg
 
@@ -137,15 +169,41 @@ def default_config_path() -> Path:
     return root / APP_NAME / "config.json"
 
 
-def load_config(path: Path) -> tuple[Config, str | None]:
-    """Load a config file. Returns (config, warning). Never raises for bad files."""
-    path = Path(path)
+def _load_themes_file(path: Path) -> tuple[dict[str, object], str | None]:
+    """Read custom themes from a themes.json file next to the config file."""
     if not path.exists():
-        return Config(), None
+        return {}, None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {}, f"Could not read {path}: {exc}. Custom themes ignored."
+    if not isinstance(raw, dict):
+        return {}, f"Ignored {path}: expected a JSON object."
+    return raw, None
+
+
+def load_config(path: Path) -> tuple[Config, str | None]:
+    """Load a config file. Returns (config, warning). Never raises for bad files.
+
+    Custom themes can be in config.json under "custom_themes" or in a
+    themes.json file in the same folder. Entries in config.json win.
+    """
+    path = Path(path)
+    themes_raw, theme_warning = _load_themes_file(path.with_name("themes.json"))
+    if not path.exists():
+        if not themes_raw:
+            return Config(), theme_warning
+        return Config.from_dict({"custom_themes": themes_raw}), theme_warning
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return Config(), f"Could not read {path}: {exc}. Using defaults."
     if not isinstance(raw, dict):
         return Config(), f"Ignored {path}: expected a JSON object. Using defaults."
-    return Config.from_dict(raw), None
+    if themes_raw:
+        inline = raw.get("custom_themes")
+        merged: dict[str, object] = dict(themes_raw)
+        if isinstance(inline, dict):
+            merged.update(inline)
+        raw = {**raw, "custom_themes": merged}
+    return Config.from_dict(raw), theme_warning
