@@ -380,6 +380,8 @@ def test_compact_mode_and_hidden_widgets(tmp_path: Path) -> None:
             app.query_one("#sw-clock", Switch).value = False
             app.query_one("#sw-disk", Switch).value = False
             app.query_one("#sw-network", Switch).value = False
+            app.query_one("#sw-temps", Switch).value = False
+            app.query_one("#sw-gpu", Switch).value = False
             await pilot.pause()
             await pilot.pause()
             assert "no-top" in screen.classes and "no-bottom" in screen.classes
