@@ -1,0 +1,432 @@
+/* pike dashboard stylesheet */
+
+Screen {
+    background: $background;
+    color: $foreground;
+}
+
+/* Let the terminal background (and its transparency) show through.
+   "ansi_default" emits the terminal's default background (SGR 49), so the
+   terminal emulator decides how transparent it is. */
+Screen.transparent-bg {
+    background: ansi_default;
+}
+.transparent-bg #topbar,
+.transparent-bg #footer,
+.transparent-bg .card,
+.transparent-bg #customizer {
+    background: ansi_default;
+}
+
+/* ---------- shortcut cheat sheet ---------- */
+
+HelpScreen {
+    align: center middle;
+    background: $background 60%;
+    overflow: hidden;
+}
+#help-card {
+    width: auto;
+    height: auto;
+    border: round $primary;
+    background: $surface;
+    padding: 1 2;
+    color: $foreground;
+}
+.style-ascii #help-card {
+    border: ascii $primary;
+}
+
+#root {
+    width: 100%;
+    height: 100%;
+    layout: horizontal;
+}
+
+#dashboard {
+    width: 1fr;
+    height: 100%;
+    layout: vertical;
+}
+
+/* ---------- top bar ---------- */
+
+#topbar {
+    width: 100%;
+    height: 1;
+    background: $panel;
+    padding: 0 1;
+}
+#topbar Static {
+    height: 1;
+}
+#topbar #brand {
+    width: auto;
+}
+#topbar #top-context {
+    width: 1fr;
+    text-align: center;
+}
+#topbar #top-status {
+    width: auto;
+    text-align: right;
+}
+
+/* ---------- main scroll area ---------- */
+
+#main {
+    width: 100%;
+    height: 1fr;
+    padding: 1 0 0 1;
+    scrollbar-size-vertical: 1;
+    scrollbar-color: $primary $surface;
+}
+
+#top-row {
+    width: 1fr;
+    height: 9;
+    margin-right: 1;
+    layout: horizontal;
+}
+.style-ascii #top-row {
+    height: 11;
+}
+
+.card {
+    height: auto;
+    border: round $primary;
+    background: $surface;
+    padding: 0 1;
+}
+
+/* Side by side, the clock and resources cards share one height. */
+#top-row > .card {
+    height: 100%;
+}
+
+#clock-card {
+    width: 2fr;
+    margin-right: 1;
+}
+#resources-card {
+    width: 3fr;
+}
+#bottom-row {
+    width: 1fr;
+    height: auto;
+    layout: horizontal;
+    margin-top: 1;
+    margin-right: 1;
+}
+#disk-card {
+    width: 1fr;
+    margin-right: 1;
+}
+#network-card {
+    width: 1fr;
+}
+#system-card {
+    width: 1fr;
+    margin-top: 1;
+    margin-right: 1;
+}
+
+#clock-digital {
+    width: 100%;
+    height: 3;
+    layout: horizontal;
+}
+#clock-digits {
+    width: 1fr;
+    height: 3;
+    color: $primary;
+    text-style: bold;
+}
+#clock-meridiem {
+    width: auto;
+    height: 3;
+    padding: 2 0 0 1;
+    color: $accent;
+    text-style: bold;
+}
+.style-ascii #clock-meridiem {
+    display: none;
+}
+#clock-ascii {
+    display: none;
+    width: 100%;
+    height: auto;
+    color: $primary;
+}
+.style-ascii #clock-digital {
+    display: none;
+}
+.style-ascii #clock-ascii {
+    display: block;
+}
+#clock-date {
+    width: 100%;
+    height: auto;
+    margin-top: 1;
+}
+#clock-greeting {
+    width: 100%;
+    height: auto;
+}
+.style-ascii #clock-date,
+.style-ascii #clock-greeting {
+    height: 1;
+    margin-top: 1;
+}
+
+/* ---------- card visibility toggles ---------- */
+
+.hide-clock #clock-card,
+.hide-resources #resources-card,
+.hide-disk #disk-card,
+.hide-network #network-card,
+.hide-system #system-card {
+    display: none;
+}
+.no-top #top-row {
+    display: none;
+}
+.no-bottom #bottom-row {
+    display: none;
+}
+.no-top #bottom-row,
+.no-top.no-bottom #system-card {
+    margin-top: 0;
+}
+
+/* A single top card keeps its natural height instead of stretching. */
+.hide-clock #top-row,
+.hide-resources #top-row {
+    height: auto;
+}
+.hide-clock #top-row > .card,
+.hide-resources #top-row > .card {
+    height: auto;
+}
+.all-hidden #bottom-row,
+.all-hidden #system-card {
+    display: none;
+}
+
+#empty-state {
+    display: none;
+    width: 1fr;
+    height: 1fr;
+    margin-right: 1;
+    content-align: center middle;
+    text-align: center;
+    padding: 2;
+}
+.all-hidden #empty-state {
+    display: block;
+}
+
+/* ---------- footer ---------- */
+
+#footer {
+    width: 100%;
+    height: 1;
+    padding: 0 1;
+    background: $panel;
+    text-align: center;
+}
+
+/* ---------- responsive layout ---------- */
+
+.narrow #top-row {
+    layout: vertical;
+    height: auto;
+}
+.narrow #top-row > .card {
+    height: auto;
+}
+.narrow #clock-card,
+.narrow #resources-card {
+    width: 100%;
+    margin-right: 0;
+}
+.narrow #clock-card {
+    margin-bottom: 1;
+}
+.narrow #bottom-row {
+    layout: vertical;
+    height: auto;
+}
+.narrow #bottom-row .card {
+    width: 100%;
+    margin-right: 0;
+}
+.narrow #disk-card {
+    margin-bottom: 1;
+}
+.narrow #topbar #top-context {
+    display: none;
+}
+.narrow #topbar #brand {
+    width: 1fr;
+}
+
+/* ---------- customizer ---------- */
+
+#customizer {
+    display: none;
+    width: 38;
+    height: 100%;
+    layout: vertical;
+    background: $surface;
+    border-left: heavy $primary;
+    padding: 0 1;
+}
+.customizer-open #customizer {
+    display: block;
+}
+.customizer-open #top-row {
+    layout: vertical;
+    height: auto;
+}
+.customizer-open #top-row > .card {
+    height: auto;
+}
+.customizer-open #clock-card,
+.customizer-open #resources-card {
+    width: 100%;
+    margin-right: 0;
+}
+.customizer-open #clock-card {
+    margin-bottom: 1;
+}
+.customizer-open #bottom-row {
+    layout: vertical;
+    height: auto;
+}
+.customizer-open #bottom-row .card {
+    width: 100%;
+    margin-right: 0;
+}
+.customizer-open #disk-card {
+    margin-bottom: 1;
+}
+
+/* No extra gap under the disk card when the network card is off. */
+.narrow .hide-network #disk-card,
+.customizer-open .hide-network #disk-card {
+    margin-bottom: 0;
+}
+
+#customizer-swatch {
+    width: 100%;
+    height: auto;
+    margin-bottom: 1;
+}
+#customizer-header {
+    width: 100%;
+    height: auto;
+    padding-top: 1;
+}
+#customizer-title {
+    width: 1fr;
+    height: 1;
+}
+#customizer-hint {
+    width: auto;
+    height: 1;
+}
+#customizer-scroll > * {
+    margin-right: 1;
+}
+#customizer-scroll {
+    width: 100%;
+    height: 1fr;
+    padding-right: 1;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
+    scrollbar-color: $primary $surface;
+}
+#customizer-actions {
+    width: 100%;
+    height: auto;
+    padding: 1 0;
+}
+#customizer-actions Button {
+    width: 1fr;
+    margin-right: 1;
+    min-width: 0;
+}
+
+.section-title {
+    width: 100%;
+    height: 1;
+    margin-top: 1;
+    color: $secondary;
+    text-style: bold;
+}
+.field-label {
+    width: 100%;
+    height: 1;
+    margin-top: 1;
+}
+.picker {
+    width: 100%;
+}
+#input-greeting,
+#input-name {
+    width: 100%;
+}
+.switch-row {
+    width: 100%;
+    height: auto;
+    margin-top: 1;
+    align: left middle;
+}
+.switch-row Label {
+    height: 1;
+    padding-left: 1;
+}
+.segmented {
+    width: 100%;
+    height: auto;
+    margin-top: 1;
+}
+.segmented Button {
+    width: 1fr;
+    margin-right: 1;
+    min-width: 0;
+}
+.seg-run {
+    width: 100%;
+    height: auto;
+}
+
+.style-ascii .card {
+    border: ascii $primary;
+}
+.style-ascii #customizer {
+    border-left: ascii $primary;
+}
+.style-ascii #customizer-actions Button,
+.style-ascii .segmented Button {
+    border: ascii $primary;
+}
+
+/* Full-screen customizer on narrow terminals */
+.customizer-full #dashboard {
+    display: none;
+}
+.customizer-full #customizer {
+    width: 100%;
+    border: none;
+    padding: 0 2;
+    align: center top;
+}
+.customizer-full #customizer-header,
+.customizer-full #customizer-swatch,
+.customizer-full #customizer-scroll,
+.customizer-full #customizer-actions {
+    width: 100%;
+    max-width: 72;
+}
