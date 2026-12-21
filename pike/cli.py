@@ -40,11 +40,54 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not write settings changes back to the config file",
     )
+    parser.add_argument(
+        "--check-update",
+        action="store_true",
+        help="check GitHub for a newer release and exit",
+    )
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="install the latest release (AppImage only) and exit",
+    )
     return parser
+
+
+def _run_update_cli(install: bool) -> int:
+    from .updater import UpdateError, check_for_update, install_update, running_appimage
+
+    try:
+        info = check_for_update()
+    except UpdateError as exc:
+        print(f"pike: {exc}", file=sys.stderr)
+        return 1
+    if info is None:
+        print(f"pike {__version__} is up to date")
+        return 0
+    if not install:
+        print(f"Update available: pike {info.version}")
+        print(info.page_url)
+        return 0
+    appimage = running_appimage()
+    if appimage is None:
+        print(f"Update available: pike {info.version}")
+        print("pike is not running from an AppImage. Update with:")
+        print("  pip install -U git+https://github.com/er1-cc/pike.git")
+        return 1
+    print(f"Downloading pike {info.version}...")
+    try:
+        path = install_update(info, appimage)
+    except UpdateError as exc:
+        print(f"pike: {exc}", file=sys.stderr)
+        return 1
+    print(f"Updated {path} to pike {info.version}. Restart pike to use it.")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.check_update or args.update:
+        return _run_update_cli(install=args.update)
     config_path = args.config.expanduser() if args.config else default_config_path()
     config, warning = load_config(config_path)
 
