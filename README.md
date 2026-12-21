@@ -12,12 +12,12 @@ Source: <https://github.com/er1-cc/pike>
 
 ### AppImage (x86_64 and aarch64 Linux)
 
-Download `pike-0.1.2-x86_64.AppImage` (or `pike-0.1.2-aarch64.AppImage` for ARM64) from
+Download `pike-0.1.3-x86_64.AppImage` (or `pike-0.1.3-aarch64.AppImage` for ARM64) from
 the [latest release](https://github.com/er1-cc/pike/releases/latest), then:
 
 ```bash
-chmod +x pike-0.1.2-x86_64.AppImage
-./pike-0.1.2-x86_64.AppImage
+chmod +x pike-0.1.3-x86_64.AppImage
+./pike-0.1.3-x86_64.AppImage
 ```
 
 Each release also has a `SHA256SUMS` file to check the downloads.
@@ -81,6 +81,7 @@ fields in snake_case (`cpu_percent`, `disk_percent`, `temps`, `gpu_name`, `gpu_p
 | `s` | Switch between normal and ASCII widgets |
 | `t` | Cycle to the next theme |
 | `r` | Refresh the metrics now |
+| `:` | Focus the command bar and type a shell command |
 | `p` | Pause or resume live metrics |
 | `m` | Toggle compact layout |
 | `b` | Toggle transparent background |
@@ -94,6 +95,15 @@ The customizer has clickable controls too: style buttons, theme, time format, re
 interval, switches for each widget (including disk usage, network activity, temperatures
 and GPU), compact mode, transparent background, and text inputs for a greeting and a
 display name. Changes preview live and are saved at once.
+
+## Command bar
+
+The command bar sits at the bottom of the dashboard. Press `:`, type a shell command
+(for example `fastfetch` or `ls -la`), and press Enter. pike runs the command in your
+home folder with `/bin/sh`, shows the output in a scrollable window, and returns to the
+dashboard when you press `Esc` or `q`. For the output window, use the arrow keys or
+Page Up and Page Down to scroll. A command stops after 60 seconds. Press `Esc` in the
+command bar to leave it without running anything.
 
 ## Transparent background
 
@@ -114,8 +124,8 @@ at start, but `u` still installs it. If you run pike from source or a virtual en
 You can also check or update from the command line:
 
 ```bash
-./pike-0.1.2-x86_64.AppImage --check-update
-./pike-0.1.2-x86_64.AppImage --update
+./pike-0.1.3-x86_64.AppImage --check-update
+./pike-0.1.3-x86_64.AppImage --update
 ```
 
 The download shows its progress. The updater picks the AppImage for your machine type,
@@ -210,7 +220,7 @@ the usage bar alert limits as percent values from 1 to 99; warning must be below
 
 ## Releases
 
-The version lives only in `pike/__init__.py`. Push a tag like `v0.1.2` to build and
+The version lives only in `pike/__init__.py`. Push a tag like `v0.1.3` to build and
 publish a new release: GitHub Actions runs the tests, builds the x86_64 and aarch64
 AppImages, makes `SHA256SUMS`, and attaches them to the release with generated notes.
 Every push and pull request runs the tests.
