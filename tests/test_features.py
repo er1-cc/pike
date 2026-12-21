@@ -6,10 +6,10 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from textual.widgets import Static, Switch
+from textual.widgets import Input, Static, Switch
 
 from pike import cli
-from pike.app import PikeApp
+from pike.app import CommandScreen, PikeApp
 from pike.config import Config
 from pike.metrics import Snapshot
 from pike.themes import THEME_KEYS
@@ -78,7 +78,7 @@ def test_cli_json_snapshot(monkeypatch, tmp_path: Path, capsys) -> None:
 
     assert cli.main(["--json", "--config", str(path)]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["version"] == "0.1.2"
+    assert data["version"] == "0.1.3"
     assert data["cpu_percent"] == 37.0
     assert data["gpu_name"] == "NVIDIA GeForce RTX 4070"
     assert data["gpu_mem_used"] == 2 * GIB
@@ -249,5 +249,62 @@ def test_app_custom_theme_and_hardware_widgets(tmp_path: Path) -> None:
             await pilot.pause()
             assert "no-hardware" in app.screen.classes
             assert gpu.region.width == 0
+
+    asyncio.run(scenario())
+
+
+def test_command_bar_runs_shell_command(tmp_path: Path) -> None:
+    class QuietCollector:
+        def __init__(self) -> None:
+            self.history: dict[str, list[float]] = {
+                "cpu": [0.0] * 25,
+                "mem": [0.0] * 25,
+                "net_down": [0.0] * 25,
+                "net_up": [0.0] * 25,
+            }
+            self.info = {"user": "ada"}
+
+        def sample(self) -> Snapshot:
+            return make_snapshot()
+
+    frozen = datetime(2026, 12, 20, 21, 7, 5)
+    app = PikeApp(
+        Config(refresh_seconds=5.0),
+        tmp_path / "pike" / "config.json",
+        save=False,
+        collector=QuietCollector(),  # type: ignore[arg-type]
+        now=lambda: frozen,
+        update_checker=lambda: None,
+    )
+
+    async def scenario() -> None:
+        async with app.run_test(headless=True, size=(120, 36), notifications=False) as pilot:
+            await pilot.pause()
+            await pilot.press("colon")
+            await pilot.pause()
+            command_input = app.query_one("#command-input", Input)
+            assert command_input.has_focus
+            assert app.query_one("#command-bar").region.height == 1
+
+            command_input.value = "printf 'hello pike'"
+            await pilot.pause()
+            await pilot.press("enter")
+            for _ in range(100):
+                await pilot.pause()
+                if isinstance(app.screen, CommandScreen):
+                    break
+                await asyncio.sleep(0.02)
+
+            assert isinstance(app.screen, CommandScreen)
+            output = app.screen.query_one("#command-output", Static).content.plain
+            assert "hello pike" in output
+            assert command_input.value == ""
+            assert not command_input.has_focus
+
+            # Escape closes the output window and returns to the dashboard.
+            await pilot.press("escape")
+            await pilot.pause()
+            assert not isinstance(app.screen, CommandScreen)
+            assert app.query_one("#resources-card", Static).region.width > 0
 
     asyncio.run(scenario())
