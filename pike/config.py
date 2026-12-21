@@ -35,6 +35,8 @@ class Config:
     show_system: bool = True
     compact: bool = False
     transparent_background: bool = False
+    check_updates: bool = True
+    auto_update: bool = False
     refresh_seconds: float = 1.0
 
     @classmethod
@@ -66,6 +68,8 @@ class Config:
             "show_system",
             "compact",
             "transparent_background",
+            "check_updates",
+            "auto_update",
         ):
             value = data.get(key)
             if isinstance(value, bool):
