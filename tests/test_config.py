@@ -25,6 +25,9 @@ def test_defaults() -> None:
     assert cfg.compact is False
     assert cfg.refresh_seconds == 1.0
     assert cfg.greeting == "" and cfg.display_name == ""
+    assert cfg.show_temps is True and cfg.show_gpu is True
+    assert cfg.alert_levels == (70, 90)
+    assert cfg.custom_themes == {}
 
 
 def test_from_dict_accepts_valid_values() -> None:
@@ -141,3 +144,64 @@ def test_default_config_path(monkeypatch, tmp_path: Path) -> None:
     override = tmp_path / "custom.json"
     monkeypatch.setenv("PIKE_CONFIG", str(override))
     assert default_config_path() == override
+
+
+def test_alert_threshold_validation() -> None:
+    cfg = Config.from_dict({"alert_warning": 50, "alert_critical": 80})
+    assert cfg.alert_levels == (50, 80)
+    for bad in (
+        {"alert_warning": 0, "alert_critical": 90},
+        {"alert_warning": 100, "alert_critical": 0},
+        {"alert_warning": True, "alert_critical": 90},
+        {"alert_warning": "50", "alert_critical": 90},
+        {"alert_warning": 90, "alert_critical": 70},
+        {"alert_warning": 80, "alert_critical": 80},
+    ):
+        assert Config.from_dict(bad).alert_levels == (70, 90)
+    cfg = Config.from_dict({"show_temps": False, "show_gpu": False})
+    assert cfg.show_temps is False and cfg.show_gpu is False
+
+
+def test_custom_themes_in_config_and_themes_file(tmp_path: Path) -> None:
+    themes_file = tmp_path / "themes.json"
+    themes_file.write_text(
+        json.dumps({
+            "ocean": {"name": "Ocean", "primary": "#112233", "accent": "#445566"},
+            "bad key!": {"primary": "#112233"},
+            "nord": {"primary": "#112233"},
+            "empty": {},
+        }),
+        encoding="utf-8",
+    )
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({
+            "theme": "ocean",
+            "custom_themes": {"ocean": {"primary": "#AABBCC"}, "mini": {"error": "#FF0000"}},
+        }),
+        encoding="utf-8",
+    )
+    cfg, warning = load_config(path)
+    assert warning is None
+    assert cfg.theme == "ocean"
+    assert cfg.custom_themes["ocean"]["primary"] == "#AABBCC"
+    assert cfg.custom_themes["ocean"]["name"] == "Ocean"
+    assert "mini" in cfg.custom_themes and "bad key!" not in cfg.custom_themes
+    assert "nord" not in cfg.custom_themes and "empty" not in cfg.custom_themes
+    assert "accent" in cfg.custom_themes["ocean"]  # missing colors inherit defaults
+
+    # themes from themes.json stay available next to inline config themes
+    path.write_text(
+        json.dumps({"theme": "mini", "custom_themes": {"mini": {"error": "#FF0000"}}}),
+        encoding="utf-8",
+    )
+    cfg, _ = load_config(path)
+    assert cfg.theme == "mini"
+    assert set(cfg.custom_themes) == {"ocean", "mini"}
+    assert cfg.custom_themes["ocean"]["primary"] == "#112233"
+    assert cfg.custom_themes["mini"]["error"] == "#FF0000"
+
+    # themes.json alone works even without a config.json
+    cfg, warning = load_config(tmp_path / "missing.json")
+    assert warning is None
+    assert "ocean" in cfg.custom_themes

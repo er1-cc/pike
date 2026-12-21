@@ -5,7 +5,9 @@ from __future__ import annotations
 import getpass
 import os
 import platform
+import shutil
 import socket
+import subprocess
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -49,6 +51,12 @@ class Snapshot:
     cpu_model: str
     desktop: str
     session_type: str
+    gpu_name: str = ""
+    gpu_percent: float | None = None
+    gpu_temp_c: float | None = None
+    gpu_mem_used: int | None = None
+    gpu_mem_total: int | None = None
+    temps: tuple[tuple[str, float], ...] = ()
 
     @property
     def core_count(self) -> int:
@@ -141,6 +149,166 @@ def _read_cpu_temp() -> float | None:
             if current is not None and 0 < float(current) < 150:
                 return round(float(current), 1)
     return None
+
+
+def _read_temps() -> tuple[tuple[str, float], ...]:
+    """Read one main temperature per sensor chip for the temperature widget."""
+    try:
+        sensors = psutil.sensors_temperatures(fahrenheit=False)
+    except Exception:
+        return ()
+    if not sensors:
+        return ()
+    names = {
+        "coretemp": "CPU",
+        "k10temp": "CPU",
+        "zenpower": "CPU",
+        "cpu_thermal": "CPU",
+        "cpu-thermal": "CPU",
+        "acpitz": "ACPI",
+        "nvme": "NVMe",
+        "amdgpu": "GPU",
+        "radeon": "GPU",
+        "nouveau": "GPU",
+        "iwlwifi_1": "WiFi",
+        "iwlwifi": "WiFi",
+        "thinkpad": "ThinkPad",
+        "asus": "ASUS",
+    }
+    preferred = {
+        "coretemp": "Package id 0",
+        "k10temp": "Tctl",
+        "zenpower": "Tdie",
+        "nvme": "Composite",
+        "amdgpu": "edge",
+    }
+    result: list[tuple[str, float]] = []
+    counts: dict[str, int] = {}
+    for chip, entries in sensors.items():
+        valid = []
+        for entry in entries or ():
+            current = getattr(entry, "current", None)
+            try:
+                value = float(current)
+            except (TypeError, ValueError):
+                continue
+            if 0 < value < 150:
+                valid.append((str(getattr(entry, "label", "") or ""), value))
+        if not valid:
+            continue
+        chosen = valid[0]
+        wanted = preferred.get(chip.lower())
+        if wanted:
+            for label, value in valid:
+                if label.strip().lower() == wanted.lower():
+                    chosen = (label, value)
+                    break
+        base = names.get(chip.lower()) or chip.replace("_", " ").replace("-", " ").strip().title() or "Sensor"
+        counts[base] = counts.get(base, 0) + 1
+        label = base if counts[base] == 1 else f"{base} {counts[base]}"
+        result.append((label, round(chosen[1], 1)))
+    return tuple(result[:6])
+
+
+def _read_nvidia_gpu() -> tuple[str, float | None, float | None, int | None, int | None] | None:
+    if shutil.which("nvidia-smi") is None:
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    line = next((row.strip() for row in proc.stdout.splitlines() if row.strip()), "")
+    if not line:
+        return None
+    parts = [part.strip() for part in line.rsplit(",", 4)]
+    if len(parts) != 5:
+        return None
+
+    def number(text: str) -> float | None:
+        try:
+            return float(text)
+        except ValueError:
+            return None
+
+    name, util, temp, used, total = parts
+    util_v = number(util)
+    temp_v = number(temp)
+    used_v = number(used)
+    total_v = number(total)
+    mib = 1024 * 1024
+    return (
+        name or "NVIDIA GPU",
+        min(100.0, max(0.0, util_v)) if util_v is not None else None,
+        temp_v if temp_v is not None and 0 < temp_v < 150 else None,
+        int(used_v * mib) if used_v is not None and used_v >= 0 else None,
+        int(total_v * mib) if total_v is not None and total_v > 0 else None,
+    )
+
+
+def _read_sysfs_gpu() -> tuple[str, float | None, float | None, int | None, int | None] | None:
+    """Read AMD/Intel GPU data from /sys/class/drm when the driver provides it."""
+    drm = Path("/sys/class/drm")
+    try:
+        cards = sorted(drm.glob("card[0-9]*"))
+    except OSError:
+        return None
+    for card in cards:
+        device = card / "device"
+        busy_path = device / "gpu_busy_percent"
+        if not busy_path.is_file():
+            continue
+        try:
+            percent = float(busy_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            continue
+        vendor = ""
+        try:
+            vendor = (device / "vendor").read_text(encoding="utf-8").strip().lower()
+        except OSError:
+            pass
+        name = {"0x1002": "AMD GPU", "0x8086": "Intel GPU"}.get(vendor, "GPU")
+        temp: float | None = None
+        for hwmon in sorted(device.glob("hwmon/hwmon*")):
+            for temp_file in (hwmon / "temp1_input", *sorted(hwmon.glob("temp*_input"))):
+                try:
+                    raw = float(temp_file.read_text(encoding="utf-8").strip()) / 1000.0
+                except (OSError, ValueError):
+                    continue
+                if 0 < raw < 150:
+                    temp = round(raw, 1)
+                    break
+            if temp is not None:
+                break
+        used = total = None
+        try:
+            vram_used = int((device / "mem_info_vram_used").read_text(encoding="utf-8").strip())
+            vram_total = int((device / "mem_info_vram_total").read_text(encoding="utf-8").strip())
+            if vram_total > 0:
+                used, total = vram_used, vram_total
+        except (OSError, ValueError):
+            pass
+        return name, min(100.0, max(0.0, percent)), temp, used, total
+    return None
+
+
+def _read_gpu() -> tuple[str, float | None, float | None, int | None, int | None] | None:
+    try:
+        gpu = _read_nvidia_gpu()
+        if gpu is None:
+            gpu = _read_sysfs_gpu()
+        return gpu
+    except Exception:
+        return None
 
 
 def _read_cpu_freq() -> float | None:
@@ -264,6 +432,9 @@ class MetricsCollector:
         self.history["net_down"].append(down_bps)
         self.history["net_up"].append(up_bps)
 
+        gpu = _read_gpu()
+        gpu_name, gpu_percent, gpu_temp, gpu_used, gpu_total = gpu or ("", None, None, None, None)
+
         info = self.info
         return Snapshot(
             timestamp=time.time(),
@@ -293,6 +464,12 @@ class MetricsCollector:
             cpu_model=info["cpu_model"],
             desktop=info["desktop"],
             session_type=info["session_type"],
+            gpu_name=gpu_name,
+            gpu_percent=gpu_percent,
+            gpu_temp_c=gpu_temp,
+            gpu_mem_used=gpu_used,
+            gpu_mem_total=gpu_total,
+            temps=_read_temps(),
         )
 
 
