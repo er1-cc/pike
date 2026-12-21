@@ -60,6 +60,8 @@ or, without installing the script:
 | `--theme THEME` | Start with this theme |
 | `--config PATH` | Use another config file |
 | `--no-save` | Do not write changes back to the config file |
+| `--check-update` | Check GitHub for a newer release and exit |
+| `--update` | Install the latest release (AppImage only) and exit |
 | `--version` | Print the version |
 
 `--style` and `--theme` are saved to the config file unless you also pass `--no-save`.
@@ -75,6 +77,7 @@ or, without installing the script:
 | `p` | Pause or resume live metrics |
 | `m` | Toggle compact layout |
 | `b` | Toggle transparent background |
+| `u` | Check for updates and install the new AppImage |
 | `?` or `h` | Show the shortcut list (any key closes it) |
 | `Esc` | Close the customizer or the shortcut list |
 | `q` | Quit |
@@ -92,6 +95,26 @@ background of its own and uses the terminal's default background. The actual tra
 is drawn by your terminal emulator: set the terminal background opacity below 100% in its
 settings. Text and borders keep their theme colors.
 
+## Updates
+
+pike checks the latest GitHub release when it starts. If a newer version exists, it shows a
+notice: press `u` to download it and replace the running AppImage. Restart pike to use the
+new version. If you run pike from source or a virtual environment, `u` shows the pip
+command instead.
+
+You can also check or update from the command line:
+
+```bash
+./pike-0.1.0-x86_64.AppImage --check-update
+./pike-0.1.0-x86_64.AppImage --update
+```
+
+In the customizer, `Check for updates at start` (config key `check_updates`, default
+`true`) turns the startup check on or off. `Install updates automatically (AppImage)`
+(config key `auto_update`, default `false`) installs a new release in the background as
+soon as it is found; you then only need to restart pike. The updater downloads only from
+the release assets of `https://github.com/er1-cc/pike`.
+
 ## QoL keys
 
 - `?` opens a shortcut cheat sheet overlay.
@@ -99,6 +122,7 @@ settings. Text and borders keep their theme colors.
   demand and `p` resumes.
 - `m` toggles compact layout without opening the customizer.
 - `b` toggles the transparent background without opening the customizer.
+- `u` checks for updates, then installs the new AppImage when one is found.
 
 ## Widgets
 
@@ -126,4 +150,6 @@ shows a warning and starts with defaults.
 
 The widget switches are stored as `show_clock`, `show_resources`, `show_disk`,
 `show_network` and `show_system`. All are `true` by default. `transparent_background`
-(default `false`) is the transparent background option.
+(default `false`) is the transparent background option. `check_updates` (default `true`)
+enables the update check at start; `auto_update` (default `false`) installs updates
+automatically.
