@@ -13,7 +13,7 @@ from typing import Mapping, Sequence
 from rich.text import Text
 
 from .ascii_art import big_time
-from .config import Config
+from .config import DEFAULT_ALERT_CRITICAL, DEFAULT_ALERT_WARNING, Config
 from .formatting import (
     ascii_only,
     auto_greeting,
@@ -45,10 +45,22 @@ def _clamp_pct(value: float) -> float:
     return max(0.0, min(100.0, float(value)))
 
 
-def _level(pal: Palette, pct: float) -> str:
-    if pct >= 85:
+def _level(pal: Palette, pct: float, config: Config | None = None) -> str:
+    if config is not None:
+        warning, critical = config.alert_levels
+    else:
+        warning, critical = DEFAULT_ALERT_WARNING, DEFAULT_ALERT_CRITICAL
+    if pct >= critical:
         return pal.error
-    if pct >= 60:
+    if pct >= warning:
+        return pal.warning
+    return pal.success
+
+
+def _temp_color(pal: Palette, temp_c: float) -> str:
+    if temp_c >= 90:
+        return pal.error
+    if temp_c >= 80:
         return pal.warning
     return pal.success
 
@@ -243,9 +255,11 @@ def _meta_parts(snap: Snapshot, pal: Palette) -> Text:
     return Text(" · ".join(_meta_items(snap)), style=pal.muted)
 
 
-def _stat_line(label: str, pct: float, right: Text, pal: Palette, bar_cells: int, width: int) -> Text:
+def _stat_line(
+    label: str, pct: float, right: Text, pal: Palette, bar_cells: int, width: int, config: Config
+) -> Text:
     pct = _clamp_pct(pct)
-    color = _level(pal, pct)
+    color = _level(pal, pct, config)
     line = Text()
     line.append(f"{label:<9}", style=_bold(pal.foreground))
     line.append(f"{pct:>3.0f}%", style=_bold(color))
@@ -257,9 +271,11 @@ def _stat_line(label: str, pct: float, right: Text, pal: Palette, bar_cells: int
     return line
 
 
-def _compact_normal_line(label: str, pct: float, detail: str, pal: Palette, width: int) -> Text:
+def _compact_normal_line(
+    label: str, pct: float, detail: str, pal: Palette, width: int, config: Config
+) -> Text:
     pct = _clamp_pct(pct)
-    color = _level(pal, pct)
+    color = _level(pal, pct, config)
     bar_cells, suffix = _fit(width, 15, 6, f"  {detail}" if detail else "")
     line = Text()
     line.append(f"{label:<9}", style=_bold(pal.foreground))
@@ -272,10 +288,16 @@ def _compact_normal_line(label: str, pct: float, detail: str, pal: Palette, widt
 
 
 def _ascii_stat_line(
-    label: str, pct: float, detail: str, pal: Palette, bar_cells: int, width: int | None = None
+    label: str,
+    pct: float,
+    detail: str,
+    pal: Palette,
+    bar_cells: int,
+    width: int | None = None,
+    config: Config | None = None,
 ) -> Text:
     pct = _clamp_pct(pct)
-    color = _level(pal, pct)
+    color = _level(pal, pct, config)
     line = Text()
     line.append(f"{label:<9}", style=_bold(pal.foreground))
     line.append_text(
@@ -290,9 +312,11 @@ def _ascii_stat_line(
     return line
 
 
-def _compact_ascii_line(label: str, pct: float, detail: str, pal: Palette, width: int) -> Text:
+def _compact_ascii_line(
+    label: str, pct: float, detail: str, pal: Palette, width: int, config: Config
+) -> Text:
     pct = _clamp_pct(pct)
-    color = _level(pal, pct)
+    color = _level(pal, pct, config)
     bar_cells, suffix = _fit(width, 17, 6, f"  {ascii_only(detail)}" if detail else "")
     line = Text()
     line.append(f"{label:<9}", style=_bold(pal.foreground))
@@ -359,10 +383,10 @@ def render_resources(
         if config.compact:
             return _join(
                 [
-                    _compact_ascii_line("cpu", snap.cpu_percent, "", pal, width),
-                    _compact_ascii_line("mem", snap.mem_percent, mem_detail, pal, width),
-                    _compact_ascii_line("swap", snap.swap_percent, swap_detail, pal, width),
-                    _compact_ascii_line("disk", snap.disk_percent, disk_detail, pal, width),
+                    _compact_ascii_line("cpu", snap.cpu_percent, "", pal, width, config),
+                    _compact_ascii_line("mem", snap.mem_percent, mem_detail, pal, width, config),
+                    _compact_ascii_line("swap", snap.swap_percent, swap_detail, pal, width, config),
+                    _compact_ascii_line("disk", snap.disk_percent, disk_detail, pal, width, config),
                     _net_header(snap, pal, width, ascii_mode=True),
                 ]
             )
@@ -372,10 +396,10 @@ def render_resources(
         spark_w = max(1, width - 6)
         return _join(
             [
-                _ascii_stat_line("cpu", snap.cpu_percent, cpu_detail, pal, bar_cells, width),
-                _ascii_stat_line("mem", snap.mem_percent, mem_detail, pal, bar_cells, width),
-                _ascii_stat_line("swap", snap.swap_percent, swap_detail, pal, bar_cells, width),
-                _ascii_stat_line("disk", snap.disk_percent, disk_detail, pal, bar_cells, width),
+                _ascii_stat_line("cpu", snap.cpu_percent, cpu_detail, pal, bar_cells, width, config),
+                _ascii_stat_line("mem", snap.mem_percent, mem_detail, pal, bar_cells, width, config),
+                _ascii_stat_line("swap", snap.swap_percent, swap_detail, pal, bar_cells, width, config),
+                _ascii_stat_line("disk", snap.disk_percent, disk_detail, pal, bar_cells, width, config),
                 _net_header(snap, pal, width, ascii_mode=True),
                 Text.assemble(("down  ", pal.muted), _spark(down_hist, spark_w, pal.accent, ascii_mode=True)),
                 Text.assemble(("up    ", pal.muted), _spark(up_hist, spark_w, pal.secondary, ascii_mode=True)),
@@ -390,10 +414,10 @@ def render_resources(
     if config.compact:
         return _join(
             [
-                _compact_normal_line("CPU", snap.cpu_percent, meta.plain, pal, width),
-                _compact_normal_line("Memory", snap.mem_percent, mem_detail, pal, width),
-                _compact_normal_line("Swap", snap.swap_percent, swap_detail, pal, width),
-                _compact_normal_line("Disk /", snap.disk_percent, disk_detail, pal, width),
+                _compact_normal_line("CPU", snap.cpu_percent, meta.plain, pal, width, config),
+                _compact_normal_line("Memory", snap.mem_percent, mem_detail, pal, width, config),
+                _compact_normal_line("Swap", snap.swap_percent, swap_detail, pal, width, config),
+                _compact_normal_line("Disk /", snap.disk_percent, disk_detail, pal, width, config),
                 Text(" "),
                 _net_header(snap, pal, width, ascii_mode=False),
             ]
@@ -414,10 +438,10 @@ def render_resources(
     spark_w = max(1, width - 2)
     return _join(
         [
-            _stat_line("CPU", snap.cpu_percent, meta, pal, bar_cells, width),
-            _stat_line("Memory", snap.mem_percent, Text(mem_detail, style=pal.muted), pal, bar_cells, width),
-            _stat_line("Swap", snap.swap_percent, Text(swap_detail, style=pal.muted), pal, bar_cells, width),
-            _stat_line("Disk /", snap.disk_percent, Text(disk_detail, style=pal.muted), pal, bar_cells, width),
+            _stat_line("CPU", snap.cpu_percent, meta, pal, bar_cells, width, config),
+            _stat_line("Memory", snap.mem_percent, Text(mem_detail, style=pal.muted), pal, bar_cells, width, config),
+            _stat_line("Swap", snap.swap_percent, Text(swap_detail, style=pal.muted), pal, bar_cells, width, config),
+            _stat_line("Disk /", snap.disk_percent, Text(disk_detail, style=pal.muted), pal, bar_cells, width, config),
             _net_header(snap, pal, width, ascii_mode=False),
             Text.assemble(("↓ ", _bold(pal.accent)), _spark(down_hist, spark_w, pal.accent)),
             Text.assemble(("↑ ", _bold(pal.secondary)), _spark(up_hist, spark_w, pal.secondary)),
@@ -457,7 +481,7 @@ def render_disk(config: Config, pal: Palette, snap: Snapshot, width: int) -> Tex
     width = max(24, int(width))
     ascii_mode = config.widget_style == "ascii"
     pct = _clamp_pct(snap.disk_percent)
-    color = _level(pal, pct)
+    color = _level(pal, pct, config)
     mount = ascii_only(snap.disk_mount or "/") if ascii_mode else (snap.disk_mount or "/")
     label = f"disk {mount}" if ascii_mode else f"Disk {mount}"
     used = format_gb_pair(snap.disk_used, snap.disk_total, ascii_mode=ascii_mode)
@@ -468,8 +492,8 @@ def render_disk(config: Config, pal: Palette, snap: Snapshot, width: int) -> Tex
 
     if config.compact:
         if ascii_mode:
-            return _compact_ascii_line(label[:9], pct, used, pal, width)
-        return _compact_normal_line(label[:9], pct, used, pal, width)
+            return _compact_ascii_line(label[:9], pct, used, pal, width, config)
+        return _compact_normal_line(label[:9], pct, used, pal, width, config)
 
     header = _header(
         label,
@@ -535,6 +559,126 @@ def render_network(
             Text.assemble(("↑ ", _bold(pal.secondary)), _spark(up_hist, spark_w, pal.secondary)),
         ]
     )
+
+
+# ---------------------------------------------------------------------------
+# temperature widget
+# ---------------------------------------------------------------------------
+
+
+def render_temps(config: Config, pal: Palette, snap: Snapshot, width: int) -> Text:
+    """Render sensor temperatures. `width` is the inner text width."""
+    width = max(24, int(width))
+    ascii_mode = config.widget_style == "ascii"
+    items = list(snap.temps)
+    if not items and snap.cpu_temp_c is not None:
+        items = [("CPU", snap.cpu_temp_c)]
+    if not items:
+        return Text("No temperature sensors found", style=pal.muted)
+    degree = "C" if ascii_mode else "°C"
+
+    if config.compact:
+        line = Text()
+        for index, (label, value) in enumerate(items):
+            if index:
+                line.append("  ", style=pal.muted)
+            shown = ascii_only(label) if ascii_mode else label
+            line.append(f"{shown} {value:.0f}{degree}", style=_bold(_temp_color(pal, value)))
+        line.truncate(width, overflow="ellipsis")
+        return line
+
+    lines: list[Text] = []
+    for label, value in items:
+        color = _temp_color(pal, value)
+        shown = ascii_only(label) if ascii_mode else label
+        shown = _truncate(shown, 10, ".." if ascii_mode else "…")
+        ratio = max(0.0, min(1.0, float(value) / 100.0))
+        line = Text()
+        line.append(f"{shown:<10}", style=_bold(pal.foreground))
+        if ascii_mode:
+            bar_cells = max(4, min(20, width - 19))
+            line.append_text(
+                _bar(
+                    ratio,
+                    bar_cells,
+                    color,
+                    pal.track,
+                    ascii_mode=True,
+                    bracket_style=pal.muted,
+                )
+            )
+            line.append(f"  {value:>3.0f}{degree}", style=_bold(color))
+        else:
+            bar_cells = max(4, min(20, width - 17))
+            line.append_text(_bar(ratio, bar_cells, color, pal.track))
+            line.append(f"  {value:>3.0f}{degree}", style=_bold(color))
+        lines.append(line)
+    return _join(lines)
+
+
+# ---------------------------------------------------------------------------
+# GPU widget
+# ---------------------------------------------------------------------------
+
+
+def _gpu_detail(snap: Snapshot, pal: Palette, *, ascii_mode: bool) -> Text:
+    pieces: list[Text] = []
+    if snap.gpu_mem_used is not None and snap.gpu_mem_total:
+        label = "vram " if ascii_mode else "VRAM "
+        pieces.append(
+            Text.assemble(
+                (label, pal.muted),
+                (
+                    format_gb_pair(snap.gpu_mem_used, snap.gpu_mem_total, ascii_mode=ascii_mode),
+                    _bold(pal.foreground),
+                ),
+            )
+        )
+    if snap.gpu_temp_c is not None:
+        degree = "C" if ascii_mode else "°C"
+        pieces.append(
+            Text(f"{snap.gpu_temp_c:.0f}{degree}", style=_bold(_temp_color(pal, snap.gpu_temp_c)))
+        )
+    separator = "  " if ascii_mode else "  ·  "
+    out = Text()
+    for index, piece in enumerate(pieces):
+        if index:
+            out.append(separator, style=pal.muted)
+        out.append_text(piece)
+    return out
+
+
+def render_gpu(config: Config, pal: Palette, snap: Snapshot, width: int) -> Text:
+    """Render GPU usage, memory and temperature. `width` is the inner text width."""
+    width = max(24, int(width))
+    ascii_mode = config.widget_style == "ascii"
+    if snap.gpu_percent is None and snap.gpu_temp_c is None and not snap.gpu_name:
+        return Text("No GPU found", style=pal.muted)
+    pct = _clamp_pct(snap.gpu_percent) if snap.gpu_percent is not None else None
+    color = _level(pal, pct, config) if pct is not None else pal.muted
+    label = snap.gpu_name or "GPU"
+    if ascii_mode:
+        label = ascii_only(label)
+    right = Text(f"{pct:>3.0f}%" if pct is not None else "n/a", style=_bold(color))
+    detail = _gpu_detail(snap, pal, ascii_mode=ascii_mode)
+    header = _header(label, right, width, _bold(pal.foreground), ascii_mode=ascii_mode)
+    if config.compact or pct is None:
+        if detail.plain and len(header.plain) + 2 + len(detail.plain) <= width:
+            header.append("  ")
+            header.append_text(detail)
+        return header
+    bar_cells = max(1, width - 2) if ascii_mode else width
+    bar = _bar(
+        pct / 100.0,
+        bar_cells,
+        color,
+        pal.track,
+        ascii_mode=ascii_mode,
+        bracket_style=pal.muted,
+    )
+    if detail.plain:
+        return _join([header, bar, detail])
+    return _join([header, bar])
 
 
 # ---------------------------------------------------------------------------
@@ -740,7 +884,7 @@ def render_empty(pal: Palette, ascii_mode: bool = False) -> Text:
     if ascii_mode:
         out = Text.assemble(
             ("No widgets enabled\n", _bold(pal.accent)),
-            ("Press c to customize, or s to switch widget style.", pal.muted),
+            ("Press c to customize, or s to switch style.", pal.muted),
         )
     else:
         out = Text.assemble(

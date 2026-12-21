@@ -26,12 +26,14 @@ from pike.render import (
     render_disk,
     render_empty,
     render_footer,
+    render_gpu,
     render_greeting,
     render_network,
     render_resources,
     render_status,
     render_swatch,
     render_system,
+    render_temps,
 )
 from pike.themes import THEME_KEYS, get_palette
 
@@ -347,3 +349,71 @@ def test_all_themes_have_complete_palettes() -> None:
         assert pal.primary.startswith("#") and len(pal.primary) == 7
     # unknown keys fall back to the default theme
     assert get_palette("does-not-exist").key == "cachyos"
+
+
+def test_temperature_and_gpu_renderers() -> None:
+    pal = get_palette(THEME_KEYS[0])
+    cfg = Config()
+    snap = make_snapshot(
+        temps=(("CPU", 52.0), ("NVMe", 45.0), ("GPU", 83.0), ("SSD", 92.0)),
+        gpu_name="NVIDIA GeForce RTX 4070",
+        gpu_percent=37.0,
+        gpu_temp_c=52.0,
+        gpu_mem_used=2 * GIB,
+        gpu_mem_total=12 * GIB,
+    )
+
+    temps = render_temps(cfg, pal, snap, 50)
+    lines = temps.plain.splitlines()
+    assert all(len(line) <= 50 for line in lines)
+    joined = "\n".join(lines)
+    assert "CPU" in joined and "52°C" in joined and "NVMe" in joined
+    assert "83°C" in joined and "92°C" in joined
+    assert any(pal.warning in str(span.style) for span in temps.spans)
+    assert any(pal.error in str(span.style) for span in temps.spans)
+
+    gpu = render_gpu(cfg, pal, snap, 50)
+    lines = gpu.plain.splitlines()
+    assert all(len(line) <= 50 for line in lines)
+    joined = "\n".join(lines)
+    assert "NVIDIA GeForce RTX 4070" in joined
+    assert "37%" in joined and "52°C" in joined
+    assert "2.0 / 12.0 GB" in joined
+
+    ascii_cfg = Config(widget_style="ascii", compact=True)
+    ascii_temps = render_temps(ascii_cfg, pal, snap, 50).plain
+    ascii_gpu = render_gpu(ascii_cfg, pal, snap, 50).plain
+    assert ascii_temps.isascii() and ascii_gpu.isascii()
+    assert len(ascii_temps.splitlines()) == 1
+    assert len(ascii_gpu.splitlines()) == 1
+    assert "CPU" in ascii_temps and "NVIDIA GeForce RTX 4070" in ascii_gpu
+
+    empty = make_snapshot(cpu_temp_c=None)
+    assert "No temperature sensors found" in render_temps(cfg, pal, empty, 50).plain
+    assert "No GPU found" in render_gpu(cfg, pal, empty, 50).plain
+
+
+def test_alert_thresholds_drive_colors() -> None:
+    pal = get_palette(THEME_KEYS[0])
+    calm = make_snapshot(disk_percent=60.0, cpu_percent=60.0)
+    busy = make_snapshot(disk_percent=75.0, cpu_percent=75.0)
+
+    normal = render_disk(Config(), pal, calm, 60)
+    assert any(pal.success in str(span.style) for span in normal.spans)
+    assert not any(pal.warning in str(span.style) for span in normal.spans)
+
+    warn = render_disk(Config(), pal, busy, 60)
+    assert any(pal.warning in str(span.style) for span in warn.spans)
+    assert not any(pal.error in str(span.style) for span in warn.spans)
+
+    loose = render_disk(Config(alert_warning=80, alert_critical=95), pal, busy, 60)
+    assert any(pal.success in str(span.style) for span in loose.spans)
+    assert not any(pal.warning in str(span.style) for span in loose.spans)
+
+    tight = render_disk(Config(alert_warning=50, alert_critical=70), pal, busy, 60)
+    assert any(pal.error in str(span.style) for span in tight.spans)
+
+    critical_cpu = render_resources(
+        Config(alert_warning=50, alert_critical=70), pal, make_snapshot(cpu_percent=80.0), {}, 62
+    )
+    assert any(pal.error in str(span.style) for span in critical_cpu.spans)
