@@ -16,6 +16,7 @@ from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import Button, Digits, Input, Label, Select, Static, Switch
 
+from . import __version__
 from .config import (
     REFRESH_CHOICES,
     STYLES,
@@ -42,6 +43,13 @@ from .render import (
     render_system,
 )
 from .themes import THEME_KEYS, THEMES, Palette, get_palette
+from .updater import (
+    PIP_COMMAND,
+    UpdateInfo,
+    check_for_update,
+    install_update,
+    running_appimage,
+)
 
 # Below this width the two top cards stack vertically and the customizer is full-screen.
 NARROW_BREAKPOINT = 112
@@ -57,6 +65,8 @@ SWITCH_FIELDS = {
     "sw-system": "show_system",
     "sw-compact": "compact",
     "sw-transparent": "transparent_background",
+    "sw-check-updates": "check_updates",
+    "sw-auto-update": "auto_update",
 }
 
 
@@ -101,6 +111,7 @@ class PikeApp(App[None]):
         Binding("p", "toggle_pause", "Pause", show=False),
         Binding("m", "toggle_compact", "Compact", show=False),
         Binding("b", "toggle_transparent", "Transparent", show=False),
+        Binding("u", "update", "Update", show=False),
         Binding("question_mark", "show_help", "Help", show=False),
         Binding("h", "show_help", "Help", show=False),
         Binding("f1", "show_help", "Help", show=False),
@@ -116,6 +127,7 @@ class PikeApp(App[None]):
         collector: MetricsCollector | None = None,
         now: Callable[[], datetime] | None = None,
         warning: str | None = None,
+        update_checker: Callable[[], UpdateInfo | None] | None = None,
     ) -> None:
         super().__init__()
         self.config = config
@@ -133,6 +145,10 @@ class PikeApp(App[None]):
         self._paused = False
         self._layout_key: tuple[object, ...] | None = None
         self._width = 0
+        self._update_checker = update_checker or check_for_update
+        self._update: UpdateInfo | None = None
+        self._manual_check = False
+        self._updating = False
 
     # ------------------------------------------------------------------ setup
 
@@ -225,6 +241,12 @@ class PikeApp(App[None]):
                     with Horizontal(classes="switch-row"):
                         yield Switch(value=cfg.show_system, id="sw-system", animate=False)
                         yield Label("System widget")
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=cfg.check_updates, id="sw-check-updates", animate=False)
+                        yield Label("Check for updates at start")
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=cfg.auto_update, id="sw-auto-update", animate=False)
+                        yield Label("Install updates automatically (AppImage)")
 
                     yield Static("Personal", classes="section-title")
                     yield Label("Greeting (empty = automatic)", classes="field-label")
@@ -262,6 +284,8 @@ class PikeApp(App[None]):
         self._restart_metrics_timer()
         if self._warning:
             self.notify(self._warning, title="pike config", severity="warning", timeout=6)
+        if self.config.check_updates:
+            self._start_update_check()
 
     # ------------------------------------------------------------- properties
 
@@ -339,6 +363,115 @@ class PikeApp(App[None]):
             else "Transparent background off",
             title="pike",
             timeout=2,
+        )
+
+    # ------------------------------------------------------------------ update
+
+    def action_update(self) -> None:
+        if self._updating:
+            self.notify("Update already in progress", title="pike", timeout=2)
+            return
+        if self._update is not None:
+            info = self._update
+            if running_appimage() is None:
+                self.notify(
+                    f"Update {info.tag} available. Update with: {PIP_COMMAND}",
+                    title="Update",
+                    timeout=10,
+                )
+                return
+            self._start_update_install()
+            return
+        self._manual_check = True
+        self.notify("Checking for updates...", title="pike", timeout=2)
+        self._start_update_check()
+
+    def _start_update_check(self) -> None:
+        self.run_worker(
+            self._check_update_worker,
+            thread=True,
+            group="update-check",
+            exclusive=True,
+            exit_on_error=False,
+        )
+
+    def _check_update_worker(self) -> None:
+        try:
+            info = self._update_checker()
+        except Exception:
+            info = None
+        try:
+            self.call_from_thread(self._on_update_checked, info)
+        except Exception:
+            pass
+
+    def _on_update_checked(self, info: UpdateInfo | None) -> None:
+        manual = self._manual_check
+        self._manual_check = False
+        if info is None:
+            if manual:
+                self.notify(f"pike {__version__} is up to date", title="pike", timeout=3)
+            return
+        self._update = info
+        if self.config.auto_update and running_appimage() is not None:
+            self.notify(
+                f"Update {info.tag} found. Installing in the background...",
+                title="Update",
+                timeout=4,
+            )
+            self._start_update_install()
+        elif running_appimage() is None:
+            self.notify(
+                f"Update {info.tag} available. Update with: {PIP_COMMAND}",
+                title="Update",
+                timeout=10,
+            )
+        else:
+            self.notify(
+                f"Update available: {info.tag}. Press u to install.",
+                title="Update",
+                timeout=10,
+            )
+
+    def _start_update_install(self) -> None:
+        if self._update is None or self._updating:
+            return
+        self._updating = True
+        info = self._update
+        self.notify(f"Downloading pike {info.version}...", title="Update", timeout=4)
+        self.run_worker(
+            self._install_update_worker,
+            thread=True,
+            group="update-install",
+            exclusive=True,
+            exit_on_error=False,
+        )
+
+    def _install_update_worker(self) -> None:
+        info = self._update
+        error: str | None = None
+        try:
+            if info is not None:
+                install_update(info)
+        except Exception as exc:
+            error = str(exc)
+        try:
+            self.call_from_thread(self._on_update_installed, error)
+        except Exception:
+            pass
+
+    def _on_update_installed(self, error: str | None) -> None:
+        self._updating = False
+        info = self._update
+        if error:
+            self.notify(f"Update failed: {error}", title="Update", severity="error", timeout=8)
+            return
+        version = info.version if info is not None else ""
+        self._update = None
+        self.notify(
+            f"Updated to pike {version}. Restart pike to use it.",
+            title="Update",
+            timeout=10,
         )
 
     def action_show_help(self) -> None:
