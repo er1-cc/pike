@@ -10,15 +10,17 @@ Source: <https://github.com/er1-cc/pike>
 
 ## Install
 
-### AppImage (x86_64 Linux)
+### AppImage (x86_64 and aarch64 Linux)
 
-Download `pike-0.1.0-x86_64.AppImage` from the
-[latest release](https://github.com/er1-cc/pike/releases/latest), then:
+Download `pike-0.1.1-x86_64.AppImage` (or `pike-0.1.1-aarch64.AppImage` for ARM64) from
+the [latest release](https://github.com/er1-cc/pike/releases/latest), then:
 
 ```bash
-chmod +x pike-0.1.0-x86_64.AppImage
-./pike-0.1.0-x86_64.AppImage
+chmod +x pike-0.1.1-x86_64.AppImage
+./pike-0.1.1-x86_64.AppImage
 ```
+
+Each release also has a `SHA256SUMS` file to check the downloads.
 
 The AppImage bundles Python and all dependencies. It needs `fusermount` (or run it with
 `--appimage-extract-and-run`).
@@ -78,6 +80,7 @@ or, without installing the script:
 | `m` | Toggle compact layout |
 | `b` | Toggle transparent background |
 | `u` | Check for updates and install the new AppImage |
+| `k` | Skip this update version (press `u` to install it anyway) |
 | `?` or `h` | Show the shortcut list (any key closes it) |
 | `Esc` | Close the customizer or the shortcut list |
 | `q` | Quit |
@@ -99,15 +102,22 @@ settings. Text and borders keep their theme colors.
 
 pike checks the latest GitHub release when it starts. If a newer version exists, it shows a
 notice: press `u` to download it and replace the running AppImage. Restart pike to use the
-new version. If you run pike from source or a virtual environment, `u` shows the pip
+new version. Press `k` to skip that version; pike does not show it again at start, but `u`
+still installs it. If you run pike from source or a virtual environment, `u` shows the pip
 command instead.
 
 You can also check or update from the command line:
 
 ```bash
-./pike-0.1.0-x86_64.AppImage --check-update
-./pike-0.1.0-x86_64.AppImage --update
+./pike-0.1.1-x86_64.AppImage --check-update
+./pike-0.1.1-x86_64.AppImage --update
 ```
+
+The download shows its progress. The updater picks the AppImage for your machine type,
+checks the file size and the SHA-256 checksum, and keeps the old file as
+`<name>.AppImage.bak`. If the folder of the running AppImage is not writable, pike saves
+the new file to `$XDG_BIN_HOME` or `~/.local/bin` and tells you the path; the old file is
+not changed.
 
 In the customizer, `Check for updates at start` (config key `check_updates`, default
 `true`) turns the startup check on or off. `Install updates automatically (AppImage)`
@@ -123,6 +133,7 @@ the release assets of `https://github.com/er1-cc/pike`.
 - `m` toggles compact layout without opening the customizer.
 - `b` toggles the transparent background without opening the customizer.
 - `u` checks for updates, then installs the new AppImage when one is found.
+- `k` skips the current update version; `u` still installs it.
 
 ## Widgets
 
@@ -152,4 +163,11 @@ The widget switches are stored as `show_clock`, `show_resources`, `show_disk`,
 `show_network` and `show_system`. All are `true` by default. `transparent_background`
 (default `false`) is the transparent background option. `check_updates` (default `true`)
 enables the update check at start; `auto_update` (default `false`) installs updates
-automatically.
+automatically; `skip_version` (default `""`) is the version skipped with `k`.
+
+## Releases
+
+The version lives only in `pike/__init__.py`. Push a tag like `v0.1.2` to build and
+publish a new release: GitHub Actions runs the tests, builds the x86_64 and aarch64
+AppImages, makes `SHA256SUMS`, and attaches them to the release with generated notes.
+Every push and pull request runs the tests.
