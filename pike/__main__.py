@@ -1,1 +1,1 @@
-# placeholder
+from .cli import main
