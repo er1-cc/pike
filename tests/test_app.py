@@ -71,6 +71,7 @@ def make_app(
     *,
     save: bool = True,
     collector: FakeCollector | None = None,
+    update_checker=None,
 ) -> tuple[PikeApp, FakeCollector, Path]:
     collector = collector or FakeCollector()
     path = tmp_path / "pike" / "config.json"
@@ -80,6 +81,7 @@ def make_app(
         save=save,
         collector=collector,  # type: ignore[arg-type]
         now=lambda: FROZEN,
+        update_checker=update_checker or (lambda: None),
     )
     return app, collector, path
 
