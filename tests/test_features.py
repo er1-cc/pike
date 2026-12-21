@@ -78,7 +78,7 @@ def test_cli_json_snapshot(monkeypatch, tmp_path: Path, capsys) -> None:
 
     assert cli.main(["--json", "--config", str(path)]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["version"] == "0.1.3"
+    assert data["version"] == "0.1.4"
     assert data["cpu_percent"] == 37.0
     assert data["gpu_name"] == "NVIDIA GeForce RTX 4070"
     assert data["gpu_mem_used"] == 2 * GIB

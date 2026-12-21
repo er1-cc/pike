@@ -12,12 +12,12 @@ Source: <https://github.com/er1-cc/pike>
 
 ### AppImage (x86_64 and aarch64 Linux)
 
-Download `pike-0.1.3-x86_64.AppImage` (or `pike-0.1.3-aarch64.AppImage` for ARM64) from
+Download `pike-0.1.4-x86_64.AppImage` (or `pike-0.1.4-aarch64.AppImage` for ARM64) from
 the [latest release](https://github.com/er1-cc/pike/releases/latest), then:
 
 ```bash
-chmod +x pike-0.1.3-x86_64.AppImage
-./pike-0.1.3-x86_64.AppImage
+chmod +x pike-0.1.4-x86_64.AppImage
+./pike-0.1.4-x86_64.AppImage
 ```
 
 Each release also has a `SHA256SUMS` file to check the downloads.
@@ -124,8 +124,8 @@ at start, but `u` still installs it. If you run pike from source or a virtual en
 You can also check or update from the command line:
 
 ```bash
-./pike-0.1.3-x86_64.AppImage --check-update
-./pike-0.1.3-x86_64.AppImage --update
+./pike-0.1.4-x86_64.AppImage --check-update
+./pike-0.1.4-x86_64.AppImage --update
 ```
 
 The download shows its progress. The updater picks the AppImage for your machine type,
@@ -220,7 +220,7 @@ the usage bar alert limits as percent values from 1 to 99; warning must be below
 
 ## Releases
 
-The version lives only in `pike/__init__.py`. Push a tag like `v0.1.3` to build and
+The version lives only in `pike/__init__.py`. Push a tag like `v0.1.4` to build and
 publish a new release: GitHub Actions runs the tests, builds the x86_64 and aarch64
 AppImages, makes `SHA256SUMS`, and attaches them to the release with generated notes.
 Every push and pull request runs the tests.

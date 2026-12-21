@@ -769,9 +769,19 @@ def render_system(config: Config, pal: Palette, snap: Snapshot, width: int) -> T
 
 
 def render_brand(pal: Palette, ascii_mode: bool = False) -> Text:
+    """Compact terminal-prompt logo for the top bar."""
     if ascii_mode:
-        return Text.assemble((":: ", pal.muted), ("PIKE", _bold(pal.primary)))
-    return Text.assemble(("◆ ", pal.accent), ("pike", _bold(pal.primary)))
+        return Text.assemble(
+            (">", _bold(pal.accent)),
+            ("_", _bold(pal.primary)),
+            (" PIKE", _bold(pal.primary)),
+        )
+    return Text.assemble(
+        ("▌", pal.accent),
+        ("❯", _bold(pal.accent)),
+        ("_", _bold(pal.primary)),
+        (" pike", _bold(pal.primary)),
+    )
 
 
 def render_context(pal: Palette, now: datetime, config: Config) -> Text:

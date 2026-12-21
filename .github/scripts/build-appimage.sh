@@ -72,29 +72,92 @@ StartupNotify=false
 EOF
 
 "$APPDIR/usr/bin/python3" - "$APPDIR/pike.png" <<'EOF'
+import math
 import struct
 import sys
 import zlib
 
-w = h = 256
-bg = (19, 38, 60)
-teal = (77, 227, 193)
-blue = (35, 168, 224)
-bars = [
-    (48, 134, 32, 70, blue),
-    (94, 100, 32, 104, teal),
-    (140, 118, 32, 86, blue),
-    (186, 74, 32, 130, teal),
-]
+SIZE = 256
+SCALE = 4
+
+BG = (15, 29, 46)
+PANEL = (19, 38, 60)
+TRACK = (30, 58, 87)
+BORDER = (35, 168, 224)
+PROMPT = (77, 227, 193)
+CURSOR = (35, 168, 224)
+BTN_RED = (248, 113, 113)
+BTN_YELLOW = (251, 191, 36)
+BTN_GREEN = (74, 222, 128)
+
+
+def rounded_rect(x, y, left, top, right, bottom, radius):
+    if x < left or x > right or y < top or y > bottom:
+        return False
+    cx = min(max(x, left + radius), right - radius)
+    cy = min(max(y, top + radius), bottom - radius)
+    dx = x - cx
+    dy = y - cy
+    return dx * dx + dy * dy <= radius * radius
+
+
+def segment_dist(x, y, ax, ay, bx, by):
+    vx, vy = bx - ax, by - ay
+    wx, wy = x - ax, y - ay
+    t = max(0.0, min(1.0, (wx * vx + wy * vy) / (vx * vx + vy * vy)))
+    dx = x - (ax + t * vx)
+    dy = y - (ay + t * vy)
+    return math.hypot(dx, dy)
+
+
+def sample(x, y):
+    # Rounded terminal window with a blue border.
+    if not rounded_rect(x, y, 14, 14, 242, 242, 46):
+        return None
+    if not rounded_rect(x, y, 22, 22, 234, 234, 38):
+        return BORDER
+    # Title bar with three window buttons.
+    if y < 92:
+        for cx, color in ((54, BTN_RED), (78, BTN_YELLOW), (102, BTN_GREEN)):
+            if math.hypot(x - cx, y - 57) <= 8:
+                return color
+        return PANEL
+    if y < 94:
+        return TRACK
+    # Prompt chevron: >
+    if (
+        segment_dist(x, y, 86, 124, 144, 168) <= 9.5
+        or segment_dist(x, y, 144, 168, 86, 212) <= 9.5
+    ):
+        return PROMPT
+    # Cursor block after the prompt.
+    if rounded_rect(x, y, 166, 138, 208, 198, 10):
+        return CURSOR
+    return BG
+
+
 rows = []
-for y in range(h):
+for oy in range(SIZE):
     row = bytearray([0])
-    for x in range(w):
-        color = bg
-        for bx, by, bw, bh, bar_color in bars:
-            if bx <= x < bx + bw and by <= y < by + bh:
-                color = bar_color
-        row += bytes(color)
+    for ox in range(SIZE):
+        r = g = b = alpha = 0
+        for sy in range(SCALE):
+            for sx in range(SCALE):
+                x = ox + (sx + 0.5) / SCALE
+                y = oy + (sy + 0.5) / SCALE
+                color = sample(x, y)
+                if color is not None:
+                    a = 255
+                    r += color[0] * a
+                    g += color[1] * a
+                    b += color[2] * a
+                    alpha += a
+        count = SCALE * SCALE
+        a = alpha // count
+        if a == 0:
+            row += bytes((0, 0, 0, 0))
+        else:
+            row += bytes((r // alpha, g // alpha, b // alpha, a))
     rows.append(bytes(row))
 
 
@@ -109,7 +172,7 @@ def chunk(tag: bytes, data: bytes) -> bytes:
 
 png = (
     b"\x89PNG\r\n\x1a\n"
-    + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    + chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0))
     + chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
     + chunk(b"IEND", b"")
 )
