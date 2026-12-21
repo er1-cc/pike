@@ -53,6 +53,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_progress(done: int, total: int | None) -> None:
+    from .updater import format_mb
+
+    if total:
+        percent = min(100, int(done * 100 / total))
+        print(f"\r  {percent:3d}%  {format_mb(done)} / {format_mb(total)}", end="", flush=True)
+    else:
+        print(f"\r  {format_mb(done)}", end="", flush=True)
+
+
 def _run_update_cli(install: bool) -> int:
     from .updater import UpdateError, check_for_update, install_update, running_appimage
 
@@ -76,11 +86,18 @@ def _run_update_cli(install: bool) -> int:
         return 1
     print(f"Downloading pike {info.version}...")
     try:
-        path = install_update(info, appimage)
+        path = install_update(info, appimage, progress=_print_progress)
     except UpdateError as exc:
+        print()
         print(f"pike: {exc}", file=sys.stderr)
         return 1
-    print(f"Updated {path} to pike {info.version}. Restart pike to use it.")
+    print()
+    if path != appimage:
+        print(f"Saved pike {info.version} to {path}.")
+        print(f"The folder of {appimage} is not writable, so the old file is unchanged.")
+        print("Run the new file instead.")
+    else:
+        print(f"Updated {path} to pike {info.version}. Restart pike to use it.")
     return 0
 
 
