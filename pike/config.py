@@ -37,6 +37,7 @@ class Config:
     transparent_background: bool = False
     check_updates: bool = True
     auto_update: bool = False
+    skip_version: str = ""
     refresh_seconds: float = 1.0
 
     @classmethod
@@ -79,6 +80,10 @@ class Config:
             value = data.get(key)
             if isinstance(value, str):
                 setattr(cfg, key, value.replace("\n", " ").strip()[:TEXT_LIMIT])
+
+        skip_version = data.get("skip_version")
+        if isinstance(skip_version, str):
+            cfg.skip_version = skip_version.strip().lstrip("vV")[:TEXT_LIMIT]
 
         refresh = data.get("refresh_seconds")
         if (
