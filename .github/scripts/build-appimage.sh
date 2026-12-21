@@ -1,18 +1,52 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.1.0"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [ -z "${PIKE_VERSION:-}" ]; then
+    PIKE_VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/pike/__init__.py")"
+fi
+if [ -z "$PIKE_VERSION" ]; then
+    echo "Could not read the pike version" >&2
+    exit 1
+fi
+
+HOST_ARCH="${ARCH:-$(uname -m)}"
+case "$HOST_ARCH" in
+    x86_64|amd64)
+        APPIMAGE_ARCH="x86_64"
+        ;;
+    aarch64|arm64)
+        APPIMAGE_ARCH="aarch64"
+        ;;
+    *)
+        echo "Unsupported architecture: $HOST_ARCH" >&2
+        exit 1
+        ;;
+esac
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 APPDIR="$WORK/pike.AppDir"
 mkdir -p "$APPDIR/usr" "$ROOT/dist"
 
-curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$WORK/python.tar.gz"
+echo "Building pike ${PIKE_VERSION} for ${APPIMAGE_ARCH}"
+
+curl -fsSL "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-${APPIMAGE_ARCH}-unknown-linux-gnu-install_only_stripped.tar.gz" -o "$WORK/python.tar.gz"
 tar -xzf "$WORK/python.tar.gz" -C "$WORK"
 mv "$WORK/python/"* "$APPDIR/usr/"
 
-"$APPDIR/usr/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check "$ROOT"
+# Build from a copy with the release version, so the tag sets __version__.
+mkdir -p "$WORK/src"
+cp -a "$ROOT/pike" "$WORK/src/pike"
+cp -a "$ROOT/pyproject.toml" "$ROOT/README.md" "$WORK/src/"
+rm -rf "$WORK/src/pike/__pycache__"
+cat > "$WORK/src/pike/__init__.py" <<EOF
+"""pike - a modern CachyOS terminal dashboard."""
+
+__version__ = "${PIKE_VERSION}"
+EOF
+
+"$APPDIR/usr/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check "$WORK/src"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
@@ -83,7 +117,7 @@ with open(sys.argv[1], "wb") as handle:
     handle.write(png)
 EOF
 
-curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$WORK/appimagetool.AppImage"
+curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage" -o "$WORK/appimagetool.AppImage"
 chmod +x "$WORK/appimagetool.AppImage"
 cd "$WORK"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$WORK/appimagetool.AppImage" "$APPDIR" "$ROOT/dist/pike-${VERSION}-x86_64.AppImage"
+ARCH="$APPIMAGE_ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$WORK/appimagetool.AppImage" "$APPDIR" "$ROOT/dist/pike-${PIKE_VERSION}-${APPIMAGE_ARCH}.AppImage"
