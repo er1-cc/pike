@@ -35,14 +35,16 @@ from .render import (
     render_disk,
     render_empty,
     render_footer,
+    render_gpu,
     render_greeting,
     render_network,
     render_resources,
     render_status,
     render_swatch,
     render_system,
+    render_temps,
 )
-from .themes import THEME_KEYS, THEMES, Palette, get_palette
+from .themes import DEFAULT_THEME, THEMES, Palette, parse_custom_themes
 from .updater import (
     PIP_COMMAND,
     UpdateInfo,
@@ -62,6 +64,8 @@ SWITCH_FIELDS = {
     "sw-resources": "show_resources",
     "sw-disk": "show_disk",
     "sw-network": "show_network",
+    "sw-temps": "show_temps",
+    "sw-gpu": "show_gpu",
     "sw-system": "show_system",
     "sw-compact": "compact",
     "sw-transparent": "transparent_background",
@@ -150,6 +154,7 @@ class PikeApp(App[None]):
         self._update: UpdateInfo | None = None
         self._manual_check = False
         self._updating = False
+        self.restart_path: Path | None = None
 
     # ------------------------------------------------------------------ setup
 
@@ -176,6 +181,9 @@ class PikeApp(App[None]):
                     with Horizontal(id="bottom-row"):
                         yield Static("", id="disk-card", classes="card")
                         yield Static("", id="network-card", classes="card")
+                    with Horizontal(id="hardware-row"):
+                        yield Static("", id="temps-card", classes="card")
+                        yield Static("", id="gpu-card", classes="card")
                     yield Static("", id="system-card", classes="card")
                     yield Static("", id="empty-state")
                 yield Static("", id="footer")
@@ -188,7 +196,7 @@ class PikeApp(App[None]):
                     yield Static("Appearance", classes="section-title")
                     yield Label("Theme", classes="field-label")
                     yield Select(
-                        [(item.name, key) for key, item in THEMES.items()],
+                        [(item.name, key) for key, item in self._all_palettes().items()],
                         value=cfg.theme,
                         allow_blank=False,
                         id="theme-select",
@@ -241,6 +249,12 @@ class PikeApp(App[None]):
                         yield Switch(value=cfg.show_network, id="sw-network", animate=False)
                         yield Label("Network activity widget")
                     with Horizontal(classes="switch-row"):
+                        yield Switch(value=cfg.show_temps, id="sw-temps", animate=False)
+                        yield Label("Temperature widget")
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=cfg.show_gpu, id="sw-gpu", animate=False)
+                        yield Label("GPU widget")
+                    with Horizontal(classes="switch-row"):
                         yield Switch(value=cfg.show_system, id="sw-system", animate=False)
                         yield Label("System widget")
                     with Horizontal(classes="switch-row"):
@@ -270,7 +284,7 @@ class PikeApp(App[None]):
                     yield Button("Done", id="done-btn", variant="primary")
 
     def on_mount(self) -> None:
-        for theme in THEMES.values():
+        for theme in self._all_palettes().values():
             self.register_theme(theme.to_textual())
         self._width = self.size.width or self._width
         self._sync_controls()
@@ -291,9 +305,17 @@ class PikeApp(App[None]):
 
     # ------------------------------------------------------------- properties
 
+    def _all_palettes(self) -> dict[str, Palette]:
+        """Built-in themes first, then custom themes from the config."""
+        custom, _ = parse_custom_themes(self.config.custom_themes)
+        palettes = dict(THEMES)
+        palettes.update(custom)
+        return palettes
+
     @property
     def palette(self) -> Palette:
-        return get_palette(self.config.theme)
+        palettes = self._all_palettes()
+        return palettes.get(self.config.theme, palettes[DEFAULT_THEME])
 
     @property
     def _ascii(self) -> bool:
@@ -324,7 +346,7 @@ class PikeApp(App[None]):
             self.notify(f"Widget style: {label}", title="pike", timeout=2)
 
     def action_cycle_theme(self) -> None:
-        keys = THEME_KEYS
+        keys = list(self._all_palettes())
         index = keys.index(self.config.theme) + 1 if self.config.theme in keys else 0
         theme_key = keys[index % len(keys)]
         self._set_theme(theme_key)
@@ -523,13 +545,22 @@ class PikeApp(App[None]):
         version = info.version if info is not None else ""
         self._update = None
         current = running_appimage()
-        if path is not None and current is not None and Path(path) != current:
-            self.notify(
-                f"Saved pike {version} to {path}. The old file was not writable; "
-                "run the new file instead.",
-                title="Update",
-                timeout=12,
-            )
+        if path is not None:
+            destination = Path(path)
+            if current is not None and destination != current:
+                self.notify(
+                    f"Updated to pike {version}. Saved to {destination}. Restarting...",
+                    title="Update",
+                    timeout=4,
+                )
+            else:
+                self.notify(
+                    f"Updated to pike {version}. Restarting...",
+                    title="Update",
+                    timeout=4,
+                )
+            self.restart_path = destination
+            self.exit()
             return
         self.notify(
             f"Updated to pike {version}. Restart pike to use it.",
@@ -541,7 +572,7 @@ class PikeApp(App[None]):
         self.push_screen(HelpScreen(self.palette, self._ascii))
 
     def action_reset_defaults(self) -> None:
-        defaults = Config()
+        defaults = Config(custom_themes=dict(self.config.custom_themes))
         if self.config == defaults:
             return
         self.config = defaults
@@ -562,7 +593,7 @@ class PikeApp(App[None]):
         return True
 
     def _set_theme(self, theme_key: str) -> bool:
-        if theme_key not in THEME_KEYS or theme_key == self.config.theme:
+        if theme_key == self.config.theme or theme_key not in self._all_palettes():
             return False
         self.config.theme = theme_key
         self._apply_config()
@@ -608,6 +639,8 @@ class PikeApp(App[None]):
             ("resources-card", "Resources"),
             ("disk-card", "Disk"),
             ("network-card", "Network"),
+            ("temps-card", "Temps"),
+            ("gpu-card", "GPU"),
             ("system-card", "System"),
         ):
             card = self.query_one(f"#{card_id}")
@@ -640,12 +673,18 @@ class PikeApp(App[None]):
         screen.set_class(not cfg.show_resources, "hide-resources")
         screen.set_class(not cfg.show_disk, "hide-disk")
         screen.set_class(not cfg.show_network, "hide-network")
+        screen.set_class(not cfg.show_temps, "hide-temps")
+        screen.set_class(not cfg.show_gpu, "hide-gpu")
         screen.set_class(not cfg.show_system, "hide-system")
         no_top = not (cfg.show_clock or cfg.show_resources)
         no_bottom = not (cfg.show_disk or cfg.show_network)
+        no_hardware = not (cfg.show_temps or cfg.show_gpu)
         screen.set_class(no_top, "no-top")
         screen.set_class(no_bottom, "no-bottom")
-        screen.set_class(no_top and no_bottom and not cfg.show_system, "all-hidden")
+        screen.set_class(no_hardware, "no-hardware")
+        screen.set_class(
+            no_top and no_bottom and no_hardware and not cfg.show_system, "all-hidden"
+        )
         screen.set_class(cfg.transparent_background, "transparent-bg")
         # Keep the terminal's default background (SGR 49) instead of mapping it
         # to an RGB color, so the terminal emulator's transparency shows through.
@@ -660,6 +699,8 @@ class PikeApp(App[None]):
             cfg.show_resources,
             cfg.show_disk,
             cfg.show_network,
+            cfg.show_temps,
+            cfg.show_gpu,
             cfg.show_system,
             self._customizer_open,
             full,
@@ -821,6 +862,10 @@ class PikeApp(App[None]):
                 self._content_width(network_card, 50),
             )
         )
+        temps_card = self.query_one("#temps-card", Static)
+        temps_card.update(render_temps(cfg, pal, snap, self._content_width(temps_card, 50)))
+        gpu_card = self.query_one("#gpu-card", Static)
+        gpu_card.update(render_gpu(cfg, pal, snap, self._content_width(gpu_card, 50)))
         system_card = self.query_one("#system-card", Static)
         system_card.update(render_system(cfg, pal, snap, self._content_width(system_card, 80)))
 
