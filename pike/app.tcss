@@ -71,6 +71,10 @@ HelpScreen {
     width: auto;
     text-align: right;
 }
+#topbar #update-progress {
+    width: auto;
+    color: $accent;
+}
 
 /* ---------- main scroll area ---------- */
 
