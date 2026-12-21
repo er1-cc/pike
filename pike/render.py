@@ -801,6 +801,7 @@ def render_footer(pal: Palette, ascii_mode: bool = False, width: int | None = No
         ("s", "style"),
         ("t", "theme"),
         ("r", "refresh"),
+        (":", "command"),
         ("p", "pause"),
         ("?", "help"),
         ("q", "quit"),
@@ -839,6 +840,7 @@ CHEAT_SHEET: tuple[tuple[str, str], ...] = (
     ("s", "Switch normal / ASCII widget style"),
     ("t", "Cycle to the next theme"),
     ("r", "Refresh metrics now"),
+    (":", "Type a shell command (for example fastfetch)"),
     ("p", "Pause or resume live metrics"),
     ("m", "Toggle compact layout"),
     ("b", "Toggle transparent background"),
@@ -884,7 +886,7 @@ def render_empty(pal: Palette, ascii_mode: bool = False) -> Text:
     if ascii_mode:
         out = Text.assemble(
             ("No widgets enabled\n", _bold(pal.accent)),
-            ("Press c to customize, or s to switch style.", pal.muted),
+            ("Press c to customize, or s to switch widget style.", pal.muted),
         )
     else:
         out = Text.assemble(
