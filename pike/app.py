@@ -56,6 +56,8 @@ from .updater import (
 # Below this width the two top cards stack vertically and the customizer is full-screen.
 NARROW_BREAKPOINT = 112
 SPLIT_BREAKPOINT = 112
+# A command typed in the command bar stops after this many seconds.
+COMMAND_TIMEOUT = 60
 
 SWITCH_FIELDS = {
     "sw-seconds": "show_seconds",
@@ -99,6 +101,55 @@ class HelpScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
+class CommandScreen(ModalScreen[None]):
+    """Scrollable output of a shell command."""
+
+    def __init__(
+        self,
+        command: str,
+        output: str,
+        returncode: int | None,
+        pal: Palette,
+        ascii_mode: bool = False,
+    ) -> None:
+        super().__init__()
+        self._command = command
+        self._output = output
+        self._returncode = returncode
+        self._pal = pal
+        self._ascii = ascii_mode
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="command-card"):
+            yield Static(
+                Text(f"$ {self._command}", style=f"bold {self._pal.primary}"),
+                id="command-title",
+            )
+            exit_text = "" if self._returncode in (0, None) else f"exit code {self._returncode}"
+            yield Static(Text(exit_text, style=self._pal.error), id="command-exit")
+            with VerticalScroll(id="command-output-scroll"):
+                if self._output.strip():
+                    body = Text.from_ansi(self._output.rstrip("\n"))
+                else:
+                    body = Text("(no output)", style=self._pal.muted)
+                yield Static(body, id="command-output", markup=False)
+            yield Static(
+                Text("Esc or q closes; arrow keys scroll", style=self._pal.muted),
+                id="command-help",
+            )
+
+    def on_mount(self) -> None:
+        self.set_class(self._ascii, "style-ascii")
+        self.query_one("#command-output-scroll", VerticalScroll).focus()
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "ctrl+c":
+            return
+        if event.key in ("escape", "q", "enter"):
+            event.stop()
+            self.dismiss(None)
+
+
 class PikeApp(App[None]):
     """Terminal dashboard with normal and ASCII widget styles."""
 
@@ -115,6 +166,7 @@ class PikeApp(App[None]):
         Binding("p", "toggle_pause", "Pause", show=False),
         Binding("m", "toggle_compact", "Compact", show=False),
         Binding("b", "toggle_transparent", "Transparent", show=False),
+        Binding("colon", "focus_command", "Command", show=False),
         Binding("u", "update", "Update", show=False),
         Binding("k", "skip_version", "Skip update", show=False),
         Binding("question_mark", "show_help", "Help", show=False),
@@ -154,6 +206,7 @@ class PikeApp(App[None]):
         self._update: UpdateInfo | None = None
         self._manual_check = False
         self._updating = False
+        self._command_running = False
         self.restart_path: Path | None = None
 
     # ------------------------------------------------------------------ setup
@@ -186,6 +239,12 @@ class PikeApp(App[None]):
                         yield Static("", id="gpu-card", classes="card")
                     yield Static("", id="system-card", classes="card")
                     yield Static("", id="empty-state")
+                with Horizontal(id="command-bar"):
+                    yield Static("$", id="command-prompt")
+                    yield Input(
+                        placeholder="Type a command, e.g. fastfetch",
+                        id="command-input",
+                    )
                 yield Static("", id="footer")
             with Vertical(id="customizer"):
                 with Horizontal(id="customizer-header"):
@@ -332,7 +391,16 @@ class PikeApp(App[None]):
         else:
             self.set_focus(None)
 
+    def action_focus_command(self) -> None:
+        if self._customizer_open:
+            self.action_close_customizer()
+        self.query_one("#command-input", Input).focus()
+
     def action_close_customizer(self) -> None:
+        focused = self.focused
+        if isinstance(focused, Input) and focused.id == "command-input":
+            self.set_focus(None)
+            return
         if self._customizer_open:
             self._customizer_open = False
             self._sync_layout()
@@ -356,7 +424,7 @@ class PikeApp(App[None]):
     def action_refresh(self) -> None:
         self._snapshot = self._collector.sample()
         self._render_views()
-        self.notify("Metrics refreshed", title="pike", timeout=1)
+        self.notify("Metrics refreshed", title="pike", timeout=2)
 
     def action_toggle_pause(self) -> None:
         self._paused = not self._paused
@@ -783,6 +851,58 @@ class PikeApp(App[None]):
             return
         setattr(self.config, attr, value)
         self._apply_config()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id != "command-input":
+            return
+        event.stop()
+        command = event.value.strip()
+        event.input.value = ""
+        self.set_focus(None)
+        if not command:
+            return
+        if self._command_running:
+            self.notify("A command is already running", title="Command", timeout=2)
+            return
+        self._command_running = True
+        self.notify(f"Running: {command}", title="Command", timeout=2)
+        self.run_worker(
+            self._command_worker(command),
+            group="command",
+            exclusive=True,
+            exit_on_error=False,
+        )
+
+    async def _command_worker(self, command: str) -> None:
+        output = ""
+        returncode: int | None = None
+        try:
+            process = await asyncio.create_subprocess_shell(
+                command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                cwd=str(Path.home()),
+            )
+            try:
+                stdout, _ = await asyncio.wait_for(
+                    process.communicate(), timeout=COMMAND_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+                output = f"Command timed out after {COMMAND_TIMEOUT} seconds."
+                returncode = -1
+            else:
+                output = stdout.decode("utf-8", errors="replace")
+                returncode = process.returncode
+        except Exception as exc:
+            output = f"Could not run command: {exc}"
+            returncode = -1
+        finally:
+            self._command_running = False
+        self.push_screen(
+            CommandScreen(command, output, returncode, self.palette, self._ascii)
+        )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
