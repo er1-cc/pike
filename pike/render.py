@@ -699,6 +699,7 @@ CHEAT_SHEET: tuple[tuple[str, str], ...] = (
     ("m", "Toggle compact layout"),
     ("b", "Toggle transparent background"),
     ("u", "Check for updates and install (AppImage)"),
+    ("k", "Skip this update version"),
     ("?", "Show this shortcut list"),
     ("Esc", "Close the customizer or this list"),
     ("q", "Quit pike"),
